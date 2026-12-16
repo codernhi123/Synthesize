@@ -139,9 +139,10 @@ class _Handler(BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to reach it from Docker")
     args = parser.parse_args()
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), _Handler)
-    print(f"Fake OpenAI listening on http://127.0.0.1:{args.port}/v1", flush=True)
+    server = ThreadingHTTPServer((args.host, args.port), _Handler)
+    print(f"Fake OpenAI listening on http://{args.host}:{args.port}/v1", flush=True)
     server.serve_forever()
 
 

@@ -74,14 +74,19 @@ class CreateCaptureRequest(ApiModel):
             raise ValueError(f"Captured text is limited to {EXCERPT_MAX:,} characters.")
         return value
 
-    @field_validator("note", "site_name")
+    @field_validator("note")
     @classmethod
-    def _optional_text(cls, value: Optional[str], info) -> Optional[str]:
+    def _note(cls, value: Optional[str]) -> Optional[str]:
         value = (value or "").strip()
-        limit = NOTE_MAX if info.field_name == "note" else SITE_NAME_MAX
-        if len(value) > limit:
-            raise ValueError(f"Keep this under {limit:,} characters.")
+        if len(value) > NOTE_MAX:
+            raise ValueError(f"Keep the note under {NOTE_MAX:,} characters.")
         return value or None
+
+    @field_validator("site_name")
+    @classmethod
+    def _site_name(cls, value: Optional[str]) -> Optional[str]:
+        # Read from page metadata, not typed by the user: trim rather than reject.
+        return (value or "").strip()[:SITE_NAME_MAX].strip() or None
 
     @field_validator("tags")
     @classmethod

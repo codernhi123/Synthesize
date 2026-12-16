@@ -41,12 +41,18 @@ services:
       dockerfile: apps/backend/Dockerfile
     container_name: synthesize-backend
     restart: unless-stopped
+    # Lets the backend reach servers on your machine (e.g. the fake OpenAI server)
+    # at host.docker.internal, also on Linux Docker Engine.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy
     environment:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OPENAI_CHAT_MODEL=${OPENAI_CHAT_MODEL:-gpt-5-mini}
+      - OPENAI_EMBEDDING_MODEL=${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.openai.com/v1}
       # Inside compose the database is always the `db` service.
       - DB_HOST=db
       - DB_PORT=5432

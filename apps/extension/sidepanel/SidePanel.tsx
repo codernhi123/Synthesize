@@ -1,6 +1,8 @@
 import {
   CAPTURE_LIMITS,
+  clampUrl,
   parseTagInput,
+  truncateText,
   validateCaptureDraft,
   type CaptureDraftField,
   type CaptureType
@@ -145,8 +147,10 @@ export function SidePanel() {
     setBackendOnline(online)
 
     if (online) {
-      // Captures saved while the backend was down go up now.
-      await syncCapturesWithStatus(["failed"])
+      // Captures saved while the backend was down go up now, and so do syncs
+      // a closed panel or suspended worker left unfinished (a per-capture lock
+      // stops two contexts from sending the same one).
+      await syncCapturesWithStatus(["failed", "syncing"])
     }
   }, [])
 
@@ -193,9 +197,9 @@ export function SidePanel() {
       const text = captured.text.trim()
 
       setDraft({
-        title: captured.title || hostnameOf(captured.url),
-        url: captured.url,
-        excerpt: text.slice(0, CAPTURE_LIMITS.excerptMax),
+        title: truncateText(captured.title || hostnameOf(captured.url), CAPTURE_LIMITS.titleMax),
+        url: clampUrl(captured.url),
+        excerpt: truncateText(text, CAPTURE_LIMITS.excerptMax),
         note: "",
         tagsInput: "",
         siteName: captured.siteName,
@@ -287,10 +291,18 @@ export function SidePanel() {
     setFormError(null)
 
     try {
-      if (capture.remoteId) {
-        await deleteCapture(capture.remoteId)
+      // Delete remotely first so a failure leaves the local copy (and Retry) in place.
+      const { savedCaptures: latest } = await readCaptureStorage()
+      const remoteId = latest.find((item) => item.id === capture.id)?.remoteId
+      if (remoteId) {
+        await deleteCapture(remoteId)
       }
-      await removeSavedCapture(capture.id)
+      const removed = await removeSavedCapture(capture.id)
+      // A sync that finished in between: delete what it created. A sync still in
+      // flight deletes its own result once it sees the capture is gone.
+      if (removed?.remoteId && removed.remoteId !== remoteId) {
+        await deleteCapture(removed.remoteId)
+      }
     } catch (removeError) {
       setFormError(errorMessage(removeError, "The capture could not be removed."))
     }

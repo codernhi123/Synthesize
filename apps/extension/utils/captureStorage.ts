@@ -1,5 +1,7 @@
 import type { CaptureType } from "@synthesize/shared"
 
+import { withLock } from "./locks"
+
 export const AUTO_SAVE_DELAY_MS = 1500
 export const MAX_SAVED_CAPTURES = 100
 
@@ -9,6 +11,10 @@ export const CAPTURE_STORAGE_KEYS = {
   lastCaptureId: "lastCaptureId",
   captureError: "captureError"
 } as const
+
+/** Ids the user removed or reverted, so a sync in flight knows to undo itself. */
+const REMOVED_IDS_KEY = "removedCaptureIds"
+const MAX_REMOVED_IDS = 200
 
 export type CaptureSource = {
   id: string
@@ -65,15 +71,23 @@ export async function readCaptureStorage(): Promise<CaptureStorageState> {
   }
 }
 
+/**
+ * The service worker, side panel and popup all rewrite the savedCaptures array.
+ * A Web Lock (shared by every extension context) serializes those
+ * read-modify-write cycles so one cannot overwrite another's change.
+ */
+function withSavedCapturesLock<T>(update: () => Promise<T>): Promise<T> {
+  return withLock("synthesize:savedCaptures", update)
+}
+
 async function writeSavedCaptures(savedCaptures: SavedCapture[]) {
   await chrome.storage.local.set({
     [CAPTURE_STORAGE_KEYS.savedCaptures]: savedCaptures.slice(0, MAX_SAVED_CAPTURES)
   })
 }
 
-export async function commitPendingCapture(
-  captureId: string
-): Promise<SavedCapture | null> {
+export function commitPendingCapture(captureId: string): Promise<SavedCapture | null> {
+  return withSavedCapturesLock(async () => {
   const state = await readCaptureStorage()
 
   if (state.pendingCapture?.id !== captureId) {
@@ -95,48 +109,79 @@ export async function commitPendingCapture(
   await chrome.storage.local.remove(CAPTURE_STORAGE_KEYS.pendingCapture)
 
   return savedCapture
+  })
 }
 
 /** Adds a capture that was reviewed in the side panel (already synced or not). */
-export async function addSavedCapture(capture: SavedCapture): Promise<void> {
-  const { savedCaptures } = await readCaptureStorage()
-  await writeSavedCaptures([
-    capture,
-    ...savedCaptures.filter((item) => item.id !== capture.id)
-  ])
+export function addSavedCapture(capture: SavedCapture): Promise<void> {
+  return withSavedCapturesLock(async () => {
+    const { savedCaptures } = await readCaptureStorage()
+    await writeSavedCaptures([
+      capture,
+      ...savedCaptures.filter((item) => item.id !== capture.id)
+    ])
+  })
 }
 
-export async function updateSavedCapture(
+/** Returns the updated capture, or null if it no longer exists. */
+export function updateSavedCapture(
   captureId: string,
   patch: Partial<SavedCapture>
 ): Promise<SavedCapture | null> {
-  const { savedCaptures } = await readCaptureStorage()
-  let updated: SavedCapture | null = null
+  return withSavedCapturesLock(async () => {
+    const { savedCaptures } = await readCaptureStorage()
+    let updated: SavedCapture | null = null
 
-  const next = savedCaptures.map((capture) => {
-    if (capture.id !== captureId) {
-      return capture
+    const next = savedCaptures.map((capture) => {
+      if (capture.id !== captureId) {
+        return capture
+      }
+      updated = { ...capture, ...patch }
+      return updated
+    })
+
+    if (updated) {
+      await writeSavedCaptures(next)
     }
-    updated = { ...capture, ...patch }
+
     return updated
   })
-
-  if (updated) {
-    await writeSavedCaptures(next)
-  }
-
-  return updated
 }
 
-export async function removeSavedCapture(captureId: string): Promise<void> {
-  const { savedCaptures } = await readCaptureStorage()
-  await writeSavedCaptures(
-    savedCaptures.filter((capture) => capture.id !== captureId)
-  )
+async function rememberRemoval(captureId: string) {
+  const values = await chrome.storage.local.get(REMOVED_IDS_KEY)
+  const ids = (values[REMOVED_IDS_KEY] as string[]) ?? []
+  await chrome.storage.local.set({
+    [REMOVED_IDS_KEY]: [captureId, ...ids.filter((id) => id !== captureId)].slice(0, MAX_REMOVED_IDS)
+  })
 }
 
-export async function revertCapture(captureId: string): Promise<void> {
+/** True if the user removed or reverted this capture (not merely evicted by the size cap). */
+export async function wasRemovedByUser(captureId: string): Promise<boolean> {
+  const values = await chrome.storage.local.get(REMOVED_IDS_KEY)
+  return ((values[REMOVED_IDS_KEY] as string[]) ?? []).includes(captureId)
+}
+
+/** Removes a capture and returns it as it was at that moment (or null). */
+export function removeSavedCapture(captureId: string): Promise<SavedCapture | null> {
+  return withSavedCapturesLock(async () => {
+    const { savedCaptures } = await readCaptureStorage()
+    await rememberRemoval(captureId)
+    await writeSavedCaptures(
+      savedCaptures.filter((capture) => capture.id !== captureId)
+    )
+    return savedCaptures.find((capture) => capture.id === captureId) ?? null
+  })
+}
+
+/** Discards a capture; returns the saved copy if it had already been saved. */
+export function revertCapture(captureId: string): Promise<SavedCapture | null> {
+  return withSavedCapturesLock(() => revertCaptureUnlocked(captureId))
+}
+
+async function revertCaptureUnlocked(captureId: string): Promise<SavedCapture | null> {
   const state = await readCaptureStorage()
+  await rememberRemoval(captureId)
   const savedCaptures = state.savedCaptures.filter(
     (capture) => capture.id !== captureId
   )
@@ -154,4 +199,6 @@ export async function revertCapture(captureId: string): Promise<void> {
   }
 
   await chrome.action.setBadgeText({ text: "" })
+
+  return state.savedCaptures.find((capture) => capture.id === captureId) ?? null
 }

@@ -11,6 +11,7 @@ import {
   type PendingCapture,
   type SavedCapture
 } from "@/utils/captureStorage"
+import { deleteCapture } from "@/utils/api"
 import { openChatPage } from "@/utils/config"
 
 import "./style.css"
@@ -141,7 +142,11 @@ export default function CapturePopup() {
     }
 
     revertedCaptureId.current = capture.id
-    await revertCapture(capture.id)
+    const removed = await revertCapture(capture.id)
+    if (removed?.remoteId) {
+      // The auto-save and sync finished just before the click.
+      await deleteCapture(removed.remoteId).catch(() => undefined)
+    }
     setCapture(null)
     setStatus("reverted")
   }

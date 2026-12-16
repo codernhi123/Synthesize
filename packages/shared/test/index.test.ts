@@ -3,9 +3,12 @@ import { test } from "node:test"
 
 import {
   CAPTURE_LIMITS,
+  clampUrl,
+  codePointLength,
   normalizeTags,
   parseTagInput,
   splitCitations,
+  truncateText,
   validateCaptureDraft,
   type CaptureDraft
 } from "../src/index.ts"
@@ -81,4 +84,31 @@ test("splitCitations separates [n] markers from text", () => {
     { type: "text", text: ". Done" }
   ])
   assert.deepEqual(splitCitations("No sources"), [{ type: "text", text: "No sources" }])
+})
+
+test("truncateText never splits a surrogate pair", () => {
+  assert.equal(truncateText("abc", 5), "abc")
+  assert.equal(truncateText("abcdef", 3), "abc")
+  assert.equal(truncateText("ab😀cd", 3), "ab")
+  assert.equal(truncateText("ab😀cd", 4), "ab😀")
+})
+
+test("site names from page metadata are trimmed to the limit, not rejected", () => {
+  const result = validateCaptureDraft({ ...baseDraft, siteName: "x".repeat(400) })
+  assert.equal(result.ok, true)
+  if (!result.ok) return
+  assert.equal(result.value.siteName?.length, CAPTURE_LIMITS.siteNameMax)
+})
+
+test("clampUrl drops the fragment, then the query, to fit the limit", () => {
+  const base = "https://example.com/page"
+  assert.equal(clampUrl(base), base)
+  assert.equal(clampUrl(`${base}?q=1#${"x".repeat(3000)}`), `${base}?q=1`)
+  assert.equal(clampUrl(`${base}?q=${"y".repeat(3000)}#top`), base)
+  assert.ok(clampUrl(`https://example.com/${"z".repeat(3000)}`).length <= CAPTURE_LIMITS.urlMax)
+})
+
+test("codePointLength counts emoji once, like Python len()", () => {
+  assert.equal(codePointLength("a😀b"), 3)
+  assert.equal("a😀b".length, 4)
 })

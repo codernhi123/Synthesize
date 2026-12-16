@@ -37,7 +37,7 @@
 
 ## Quick start
 
-You need Docker, Node 22 with pnpm 9.15, Chrome 127 or newer, and an OpenAI API key.
+You need Docker, Node 22.18 or newer with pnpm 9.15, Chrome 127 or newer, and an OpenAI API key.
 
 **1. Configure.** Copy the example environment file, then set `POSTGRES_PASSWORD` and `OPENAI_API_KEY` in `.env`.
 
@@ -90,7 +90,7 @@ Highlight something on a page and press the shortcut. Open the side panel from t
 
 ### Running the backend without Docker
 
-With PostgreSQL and pgvector running and the migrations in `apps/backend/db/migrations` applied:
+With PostgreSQL and pgvector running (for example `docker compose up db`) and the migrations in `apps/backend/db/migrations` applied:
 
 ```bash
 pip install -r apps/backend/requirements.txt
@@ -99,6 +99,8 @@ pip install -r apps/backend/requirements.txt
 ```bash
 pnpm dev:backend
 ```
+
+It reads settings from the root `.env`, so set `DB_HOST=localhost` there.
 
 Migrations run automatically only when the Docker database volume is first created. After pulling a new migration, apply it by hand or reset the volume, which deletes local data:
 
@@ -114,7 +116,7 @@ A deterministic stand-in for the OpenAI endpoints lets the whole stack run offli
 python -m apps.backend.tests.fake_openai --port 8787
 ```
 
-Then start the backend with `OPENAI_API_KEY=fake` and `OPENAI_BASE_URL=http://127.0.0.1:8787/v1`.
+Then set `OPENAI_API_KEY=fake` and `OPENAI_BASE_URL=http://127.0.0.1:8787/v1` in `.env` and run `pnpm dev:backend`. Under Docker, use `http://host.docker.internal:8787/v1` instead, and start the fake server with `--host 0.0.0.0`.
 
 ### API
 
@@ -141,7 +143,7 @@ The backend tests need PostgreSQL with pgvector. They create and drop a `synthes
 TEST_DB_HOST=localhost TEST_DB_USER=postgres TEST_DB_PASSWORD=postgres pnpm test:backend
 ```
 
-The extension's Playwright tests build it first. The full-stack test also needs the backend running on `http://localhost:8000`, ideally with the fake OpenAI server:
+The extension's Playwright tests build it first. The full-stack test also needs the backend running on `http://localhost:8000`. Point that backend at a throwaway database and the fake OpenAI server: the test only creates and deletes captures on its own test domain, but its answers assume no other captures exist.
 
 ```bash
 SYNTHESIZE_E2E_BACKEND=http://localhost:8000 pnpm --filter @synthesize/extension test:e2e
