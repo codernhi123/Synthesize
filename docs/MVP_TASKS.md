@@ -2,37 +2,36 @@
 
 ## Foundation
 
-- Install dependencies with `pnpm install`.
-- Confirm `pnpm typecheck` works across the workspace.
-- Decide the first browser target for the extension, likely Chrome or Chromium.
-- Add formatting and linting once the first real implementation files exist.
+- [x] Install dependencies with `pnpm install`.
+- [x] Confirm `pnpm typecheck` works across the workspace.
+- [x] First browser target: Chrome / Chromium (MV3, version 127+).
+- [ ] Add formatting and linting.
 
 ## Extension Capture Flow
 
-- Add content script support for reading selected text from the active tab.
-- Capture page metadata: URL, title, site name, and timestamp.
-- Build a side panel form where the user can review and edit the title, excerpt, note, and tags.
-- Validate the form in the extension before sending it, such as checking for a title, a valid URL, duplicate tags, and reasonable text length.
-- Send the user's capture form data to the temporary API endpoint and show a basic success or error response.
+- [x] Read selected text from the active tab (quick capture and side panel).
+- [x] Capture page metadata: URL, title, site name, and timestamp.
+- [x] Side panel form to review and edit the title, excerpt, note, and tags.
+- [x] Validate before sending: title, valid http(s) URL, duplicate tags, text length.
+- [x] Send captures to the backend and show success, field errors, or offline state.
+- [x] Sync quick captures in the background, with retry.
 
-## API
+## Backend
 
-- Define the expected request and response types for creating a capture.
-- Replace the temporary `/captures` handler with a real create-capture handler.
-- Validate required fields like title, URL, and captured text or notes.
-- Return structured success and error responses that the extension can display.
-- Add database persistence only after the capture data shape feels stable.
+- [x] Request and response types for captures and chat (`packages/shared`, `api/schemas.py`).
+- [x] Create, list, get, and delete capture endpoints with validation.
+- [x] Structured success and error responses the extension displays.
+- [x] Database persistence (`captures` table) and embedding into pgvector.
+- [x] Retrieval and chat answers with citations.
 
 ## Shared Package
 
-- Refine capture and workspace types as implementation details emerge.
-- Add request and response types for API routes.
-- Keep shared utilities pure and dependency-light.
+- [x] Capture, chat, and error contracts.
+- [x] Pure validation and citation-parsing utilities with tests.
 
 ## Later, Not Yet
 
 - Authentication and team membership.
-- Database schema and migrations.
-- Embeddings, vector database, and retrieval pipeline.
-- Answer with clear citations.
+- Server-side, shareable conversations.
+- Streaming answers.
 - Full workspace dashboard pages for browsing, searching, and managing saved captures.
