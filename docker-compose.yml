@@ -46,11 +46,14 @@ services:
         condition: service_healthy
     environment:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - DB_HOST=${DB_HOST}
-      - DB_PORT=${DB_PORT}
+      - OPENAI_CHAT_MODEL=${OPENAI_CHAT_MODEL:-gpt-5-mini}
+      # Inside compose the database is always the `db` service.
+      - DB_HOST=db
+      - DB_PORT=5432
       - DB_NAME=${POSTGRES_DB}
       - DB_USER=${POSTGRES_USER}
       - DB_PASSWORD=${POSTGRES_PASSWORD}
+    command: ["uvicorn", "apps.backend.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "apps/backend"]
     ports:
       - "8000:8000"
     volumes:

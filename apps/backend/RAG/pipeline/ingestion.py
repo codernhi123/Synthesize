@@ -39,7 +39,7 @@ from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from enum import Enum
 from queue import Queue as ThreadQueue
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 import httpx
 import psycopg
@@ -107,6 +107,10 @@ class FailedChunk:
     last_attempt: float = 0.0
 
 
+# Awaited with (doc_id, succeeded, detail); see IngestionModule(on_document_done=...).
+DocumentDoneCallback = Callable[[str, bool, Optional[str]], Awaitable[None]]
+
+
 # ─────────────────────────────────────────────
 #  Data Cleaning Layer
 # ─────────────────────────────────────────────
@@ -164,8 +168,14 @@ class DataCleaner:
 
     @staticmethod
     def _normalize_whitespace(text: str) -> str:
-        """Collapse multiple whitespace characters into single space."""
-        text = re.sub(r'\s+', ' ', text)
+        """
+        Collapse runs of spaces/tabs and trim each line, but keep paragraph
+        breaks: the chunker splits on "\\n\\n" and "\\n" first.
+        """
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        text = re.sub(r'[ \t\f\v]+', ' ', text)
+        text = "\n".join(line.strip() for line in text.split("\n"))
+        text = re.sub(r'\n{3,}', '\n\n', text)
         return text.strip()
 
 
@@ -189,66 +199,75 @@ class TextChunker:
         self.separators = separators or ["\n\n", "\n", ". ", " ", ""]
 
     def chunk(self, text: str) -> list[str]:
-        """Recursive character text splitter."""
+        """
+        Recursive character text splitter: split on the coarsest separator
+        that yields pieces <= chunk_size, then merge pieces back up to
+        chunk_size, carrying chunk_overlap characters into the next chunk.
+        """
+        text = text.strip()
         if not text:
             return []
+        return self._merge_chunks(self._split_recursive(text, self.separators))
 
-        # Try splitting with the first separator
-        sep = self.separators[0]
+    def _split_recursive(self, text: str, separators: list[str]) -> list[str]:
+        """Return pieces of at most chunk_size characters, separators kept."""
+        if len(text) <= self.chunk_size:
+            return [text]
+
+        sep, remaining = separators[0], separators[1:] or [""]
         if sep == "":
-            # Fallback: split by character count with overlap
             return self._split_by_chars(text)
 
-        splits = text.split(sep) if sep else [text]
+        parts = text.split(sep)
+        if len(parts) == 1:
+            return self._split_recursive(text, remaining)
 
-        # If we're already at the target size, return
-        if len(splits) <= self.chunk_size:
-            # Recursively split each piece further if it's still too large
-            result: list[str] = []
-            remaining_seps = self.separators[1:]
-            sub_chunker = TextChunker(
-                chunk_size=self.chunk_size,
-                chunk_overlap=self.chunk_overlap,
-                separators=remaining_seps or [""],
-            )
-            for split in splits:
-                if len(split) > self.chunk_size:
-                    result.extend(sub_chunker.chunk(split))
-                else:
-                    result.append(split)
-            return self._merge_chunks(result)
-
-        return self._merge_chunks(splits)
+        pieces: list[str] = []
+        for i, part in enumerate(parts):
+            # Keep the separator so merged chunks read like the original text.
+            piece = part + sep if i < len(parts) - 1 else part
+            if len(piece) > self.chunk_size:
+                pieces.extend(self._split_recursive(piece, remaining))
+            elif piece:
+                pieces.append(piece)
+        return pieces
 
     def _split_by_chars(self, text: str) -> list[str]:
-        """Fallback: split by character count with overlap."""
-        chunks: list[str] = []
-        start = 0
-        while start < len(text):
-            end = min(start + self.chunk_size, len(text))
-            chunks.append(text[start:end])
-            start += self.chunk_size - self.chunk_overlap
-        return chunks
+        """Fallback: fixed-size slices, leaving room for the overlap prefix."""
+        step = self.chunk_size - self.chunk_overlap
+        return [text[start:start + step] for start in range(0, len(text), step)]
 
-    def _merge_chunks(self, chunks: list[str]) -> list[str]:
-        """Merge small chunks until they reach chunk_size, then create overlaps."""
+    def _merge_chunks(self, pieces: list[str]) -> list[str]:
+        """Merge small pieces until they reach chunk_size, with overlap between chunks."""
         merged: list[str] = []
         buffer = ""
 
-        for chunk in chunks:
-            if not chunk.strip():
+        for piece in pieces:
+            if not piece.strip():
                 continue
-            if len(buffer) + len(chunk) <= self.chunk_size:
-                buffer = (buffer + " " + chunk).strip()
-            else:
-                if buffer:
-                    merged.append(buffer)
-                buffer = chunk
+            if not buffer or len(buffer) + len(piece) <= self.chunk_size:
+                buffer += piece
+                continue
 
-        if buffer:
-            merged.append(buffer)
+            merged.append(buffer.strip())
+            room = self.chunk_size - len(piece)
+            buffer = self._overlap_tail(buffer, min(self.chunk_overlap, room)) + piece
+
+        if buffer.strip():
+            merged.append(buffer.strip())
 
         return merged
+
+    @staticmethod
+    def _overlap_tail(text: str, size: int) -> str:
+        """Last `size` characters of text, starting at a word boundary."""
+        if size <= 0:
+            return ""
+        tail = text[-size:]
+        boundary = tail.find(" ")
+        if 0 <= boundary < len(tail) - 1:
+            tail = tail[boundary + 1:]
+        return tail
 
 
 # ─────────────────────────────────────────────
@@ -258,39 +277,60 @@ class TextChunker:
 class OpenAIEmbedder:
     """Async OpenAI embedding client with retry and rate limiting."""
 
+    # The embeddings endpoint accepts up to 2048 inputs per request.
+    MAX_BATCH = 256
+
     def __init__(
         self, api_key: str,
         model: str = "text-embedding-3-small",
         max_retries: int = 3,
         base_delay: float = 1.0,
         max_concurrent: int = 20,
+        base_url: str = "https://api.openai.com/v1",
+        transport: Optional[httpx.AsyncBaseTransport] = None,
     ):
         self.api_key = api_key
         self.model = model
         self.max_retries = max_retries
         self.base_delay = base_delay
         self.max_concurrent = max_concurrent
+        self.base_url = base_url.rstrip("/")
+        self._transport = transport
         self._semaphore = asyncio.Semaphore(max_concurrent)
 
     async def embed(self, text: str) -> list[float]:
         """Embed a single text string with retry logic."""
+        [embedding] = await self._request([text])
+        return embedding
+
+    async def embed_batch(self, texts: list[str]) -> list[list[float]]:
+        """Embed many texts, a few requests at a time, keeping input order."""
+        batches = [
+            texts[i:i + self.MAX_BATCH] for i in range(0, len(texts), self.MAX_BATCH)
+        ]
+        results = await asyncio.gather(*(self._request(batch) for batch in batches))
+        return [embedding for batch in results for embedding in batch]
+
+    async def _request(self, inputs: list[str]) -> list[list[float]]:
         async with self._semaphore:
             for attempt in range(self.max_retries):
                 try:
-                    async with httpx.AsyncClient(timeout=30.0) as client:
+                    async with httpx.AsyncClient(
+                        timeout=30.0, transport=self._transport
+                    ) as client:
                         resp = await client.post(
-                            "https://api.openai.com/v1/embeddings",
-                            headers={
-                                "Authorization": f"Bearer {self.api_key}",
-                                "Content-Type": "application/json",
-                            },
-                            json={"input": text, "model": self.model},
+                            f"{self.base_url}/embeddings",
+                            headers={"Authorization": f"Bearer {self.api_key}"},
+                            json={"input": inputs, "model": self.model},
                         )
                         resp.raise_for_status()
-                        data = resp.json()
-                        return data["data"][0]["embedding"]
-                except (httpx.HTTPStatusError, httpx.TimeoutException) as e:
-                    if attempt == self.max_retries - 1:
+                        data = sorted(resp.json()["data"], key=lambda item: item["index"])
+                        return [item["embedding"] for item in data]
+                except (httpx.HTTPStatusError, httpx.TransportError) as e:
+                    retryable = not isinstance(e, httpx.HTTPStatusError) or (
+                        e.response.status_code == 429 or e.response.status_code >= 500
+                    )
+                    if not retryable or attempt == self.max_retries - 1:
                         raise
                     delay = self.base_delay * (2 ** attempt)
                     logger.warning(
@@ -300,11 +340,6 @@ class OpenAIEmbedder:
                     await asyncio.sleep(delay)
 
         raise RuntimeError(f"Failed to embed after {self.max_retries} attempts")
-
-    async def embed_batch(self, texts: list[str]) -> list[list[float]]:
-        """Embed multiple texts concurrently."""
-        tasks = [self.embed(t) for t in texts]
-        return await asyncio.gather(*tasks)
 
 
 # ─────────────────────────────────────────────
@@ -327,29 +362,29 @@ class PgVectorWriter:
     async def _get_connection(self) -> psycopg.AsyncConnection:
         """Get a connection from the pool (creates if needed)."""
         async with self._pool_lock:
-            if self._pool:
+            while self._pool:
                 conn = self._pool.pop()
                 # Verify it's still alive
                 try:
-                    conn.execute("SELECT 1")
+                    await conn.execute("SELECT 1")
                     return conn
-                except psycopg.OperationalError:
-                    pass  # Dead connection, will create new one
-            return await self._create_connection()
+                except psycopg.Error:
+                    await conn.close()  # Dead connection, try the next one
+        return await self._create_connection()
 
-    def _create_connection(self) -> psycopg.AsyncConnection:
+    async def _create_connection(self) -> psycopg.AsyncConnection:
         """Create a new native async DB connection."""
-        conn = await psycopg.AsyncConnection.connect(**self.db_params)
-        register_vector(conn)
+        conn = await psycopg.AsyncConnection.connect(**self.db_params, autocommit=True)
+        await register_vector_async(conn)
         return conn
 
     async def _return_connection(self, conn: psycopg.AsyncConnection) -> None:
         """Return a connection to the pool."""
         async with self._pool_lock:
-            if len(self._pool) < self.max_connections:
+            if not conn.closed and len(self._pool) < self.max_connections:
                 self._pool.append(conn)
             else:
-                conn.close()
+                await conn.close()
 
     async def insert_chunk(
         self, workspace_id: str, doc_id: str,
@@ -422,10 +457,21 @@ class IngestionModule:
         db_max_connections: int = 8,
         error_retry_max: int = 3,
         error_retry_delay: float = 5.0,
+        embedder: Optional[OpenAIEmbedder] = None,
+        on_document_done: Optional[DocumentDoneCallback] = None,
     ):
+        """
+        embedder: overrides the default OpenAI embedder (custom base URL, tests).
+        on_document_done: awaited once per document with (doc_id, succeeded,
+            detail) after all its chunks are stored, or after it is given up on.
+        """
         self.num_chunk_workers = num_chunk_workers
         self.error_retry_max = error_retry_max
         self.error_retry_delay = error_retry_delay
+        self._on_document_done = on_document_done
+
+        # doc_id -> chunks not yet stored; a document is done when it hits 0
+        self._outstanding_chunks: dict[str, int] = {}
 
         # Thread-safe queue for incoming packages
         self._incoming_queue: ThreadQueue[JSONPackage] = ThreadQueue()
@@ -449,7 +495,7 @@ class IngestionModule:
         )
 
         # Async components
-        self._embedder = OpenAIEmbedder(
+        self._embedder = embedder or OpenAIEmbedder(
             api_key=openai_api_key,
             model=openai_model,
             max_concurrent=max_concurrent_embeddings,
@@ -588,6 +634,7 @@ class IngestionModule:
             if not cleaned.strip():
                 logger.warning("Empty content after cleaning: doc_id=%s", package.doc_id)
                 self.metrics.packages_skipped += 1
+                await self._notify_done(package.doc_id, False, "No text to index.")
                 return
 
             # ── Step 2: Chunk ──
@@ -600,6 +647,7 @@ class IngestionModule:
             if not raw_chunks:
                 logger.warning("No chunks produced: doc_id=%s", package.doc_id)
                 self.metrics.packages_skipped += 1
+                await self._notify_done(package.doc_id, False, "No text to index.")
                 return
 
             # ── Build chunk objects ──
@@ -627,11 +675,13 @@ class IngestionModule:
             )
 
             # ── Enqueue for embedding ──
+            self._outstanding_chunks[package.doc_id] = len(chunks)
             await self._chunk_queue.put(chunks)
 
         except Exception as e:
             logger.error("Failed to process package doc_id=%s: %s", package.doc_id, e)
             self.metrics.packages_failed += 1
+            await self._notify_done(package.doc_id, False, "Could not process the text.")
 
     async def _embed_loop(self) -> None:
         """
@@ -662,13 +712,14 @@ class IngestionModule:
                             metadata=chunk.metadata,
                         )
                         self.metrics.chunks_embedded += 1
+                        await self._chunk_stored(chunk.doc_id)
                     except Exception as e:
                         logger.error(
                             "Failed to insert chunk doc_id=%s idx=%d: %s",
                             chunk.doc_id, chunk.chunk_index, e,
                         )
                         self._error_chunks.append(
-                            FailedChunk(chunk=chunk, error=str(e))
+                            FailedChunk(chunk=chunk, error=str(e), last_attempt=time.time())
                         )
                         self.metrics.chunks_failed += 1
 
@@ -676,7 +727,7 @@ class IngestionModule:
                 logger.error("Embed batch failed for %d chunks: %s", len(chunks), e)
                 for chunk in chunks:
                     self._error_chunks.append(
-                        FailedChunk(chunk=chunk, error=str(e))
+                        FailedChunk(chunk=chunk, error=str(e), last_attempt=time.time())
                     )
                 self.metrics.chunks_failed += len(chunks)
 
@@ -693,11 +744,14 @@ class IngestionModule:
             if not self._error_chunks:
                 continue
 
+            # Take ownership of the current failures; the embed loop may append
+            # new ones while we await below.
+            pending, self._error_chunks = self._error_chunks, []
             now = time.time()
             retryable = []
             still_failed = []
 
-            for failed in self._error_chunks:
+            for failed in pending:
                 if failed.retry_count >= self.error_retry_max:
                     logger.error(
                         "Chunk doc_id=%s idx=%d exhausted retries (%d). Dropping.",
@@ -705,6 +759,7 @@ class IngestionModule:
                         failed.retry_count,
                     )
                     self.metrics.chunks_dropped += 1
+                    await self._document_failed(failed.chunk.doc_id, failed.error)
                     continue
 
                 # Exponential backoff: delay * 2^retry_count
@@ -731,6 +786,7 @@ class IngestionModule:
                                 metadata=failed.chunk.metadata,
                             )
                             self.metrics.chunks_embedded += 1
+                            await self._chunk_stored(failed.chunk.doc_id)
                         except Exception as e:
                             failed.retry_count += 1
                             failed.last_attempt = now
@@ -748,9 +804,34 @@ class IngestionModule:
                         f.error = str(e)
                         still_failed.append(f)
 
-            self._error_chunks = still_failed
+            self._error_chunks.extend(still_failed)
 
         logger.info("Retry loop stopped")
+
+    # ── Document completion ───────────────────
+
+    async def _chunk_stored(self, doc_id: str) -> None:
+        remaining = self._outstanding_chunks.get(doc_id)
+        if remaining is None:
+            return  # already reported (e.g. as failed)
+        if remaining > 1:
+            self._outstanding_chunks[doc_id] = remaining - 1
+            return
+        del self._outstanding_chunks[doc_id]
+        await self._notify_done(doc_id, True, None)
+
+    async def _document_failed(self, doc_id: str, detail: str) -> None:
+        if self._outstanding_chunks.pop(doc_id, None) is None:
+            return  # another chunk of this document was already reported
+        await self._notify_done(doc_id, False, detail)
+
+    async def _notify_done(self, doc_id: str, succeeded: bool, detail: Optional[str]) -> None:
+        if self._on_document_done is None:
+            return
+        try:
+            await self._on_document_done(doc_id, succeeded, detail)
+        except Exception:
+            logger.exception("on_document_done callback failed for doc_id=%s", doc_id)
 
     # ── Helpers ───────────────────────────────
 
@@ -817,30 +898,30 @@ def create_ingestion_module(
 ) -> IngestionModule:
     """
     Factory function to create an IngestionModule with sensible defaults.
-    
+
     Args:
-        db_params: PostgreSQL connection parameters. Defaults to local dev.
+        db_params: PostgreSQL connection parameters. Defaults to the env settings.
         openai_api_key: OpenAI API key. Reads from env if not provided.
         **kwargs: Additional args passed to IngestionModule.
     """
-    import os
+    from ...settings import Settings
 
+    settings = Settings.from_env()
     if db_params is None:
-        db_params = {
-            "dbname": os.environ.get("POSTGRES_DB", "synthesize_db"),
-            "user": os.environ.get("POSTGRES_USER", "synthesize_admin"),
-            "password": os.environ.get("POSTGRES_PASSWORD", ""),
-            "host": os.environ.get("DB_HOST", "localhost"),
-            "port": int(os.environ.get("DB_PORT", "5432")),
-        }
+        db_params = settings.db_params
 
     if openai_api_key is None:
-        openai_api_key = os.environ.get("OPENAI_API_KEY")
+        openai_api_key = settings.openai_api_key
         if not openai_api_key:
             raise ValueError(
                 "OPENAI_API_KEY must be provided or set as environment variable"
             )
 
+    kwargs.setdefault("embedder", OpenAIEmbedder(
+        api_key=openai_api_key,
+        model=settings.embedding_model,
+        base_url=settings.openai_base_url,
+    ))
     return IngestionModule(
         db_params=db_params,
         openai_api_key=openai_api_key,
