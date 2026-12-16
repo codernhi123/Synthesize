@@ -73,6 +73,12 @@ test("captures highlighted text, supports revert, and auto-saves to the sidebar"
 
     await expect(sidePanel.getByText(SECOND_SELECTION)).toBeVisible()
     await expect(sidePanel.getByText(FIRST_SELECTION)).toHaveCount(0)
+
+    // With or without a backend running, the sync settles; removing the capture
+    // also deletes it from any backend it reached, so no test data is left.
+    await expect(sidePanel.getByText(/In workspace|Not synced/)).toBeVisible({ timeout: 10_000 })
+    await sidePanel.getByRole("button", { name: "Remove Playwright research source" }).click()
+    await expect(sidePanel.getByText(SECOND_SELECTION)).toHaveCount(0)
   } finally {
     await close()
   }
