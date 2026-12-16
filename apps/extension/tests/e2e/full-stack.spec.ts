@@ -75,7 +75,7 @@ test("captures sync to the backend and the chat answers with citations", async (
     const pricing = await context.newPage()
     await pricing.goto("https://synthesize.test/pricing")
     await pricing.bringToFront()
-    await sidePanel.getByRole("button", { name: "Capture Page" }).click()
+    await sidePanel.getByRole("button", { name: "Capture page" }).click()
 
     const form = sidePanel.getByRole("form", { name: "Review capture" })
     await expect(form).toBeVisible()
@@ -94,7 +94,7 @@ test("captures sync to the backend and the chat answers with citations", async (
     await form.getByLabel("Tags").fill("pricing, market")
     await form.getByRole("button", { name: "Save to workspace" }).click()
     await expect(sidePanel.getByText("Saved to your workspace.")).toBeVisible()
-    await expect(sidePanel.getByText("market", { exact: true })).toBeVisible()
+    await expect(sidePanel.getByText("#market", { exact: true })).toBeVisible()
     await expect(sidePanel.getByText("In workspace")).toHaveCount(2)
     await screenshot(sidePanel, "sidepanel-saved")
 
@@ -116,7 +116,7 @@ test("captures sync to the backend and the chat answers with citations", async (
     await chat.setViewportSize({ width: 1440, height: 900 })
     await chat.goto(`chrome-extension://${extensionId}/tabs/chat.html`)
     await expect(chat.getByRole("heading", { name: "Ask across your captures" })).toBeVisible()
-    await expect(chat.getByText("2 workspace sources")).toBeVisible()
+    await expect(chat.getByText("2 captures")).toBeVisible()
 
     const composer = chat.getByLabel("Message Synthesize")
     await composer.fill("Why do teams trust AI search answers?")

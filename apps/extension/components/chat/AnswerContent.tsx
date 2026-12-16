@@ -1,6 +1,8 @@
 import { splitCitations, type ChatSource } from "@synthesize/shared"
 import type { ReactNode } from "react"
 
+import { cn } from "@/lib/utils"
+
 type Block =
   | { type: "paragraph"; lines: string[] }
   | { type: "heading"; text: string }
@@ -43,15 +45,13 @@ function parseBlocks(text: string): Block[] {
   return blocks.filter((block) => block.type !== "paragraph" || block.lines.length)
 }
 
-function Inline({
-  text,
-  sources,
-  onCite
-}: {
-  text: string
+type CiteProps = {
   sources: ChatSource[]
+  activeCitation: number | null
   onCite: (index: number) => void
-}) {
+}
+
+function Inline({ text, sources, activeCitation, onCite }: CiteProps & { text: string }) {
   const nodes: ReactNode[] = []
 
   splitCitations(text).forEach((segment, segmentIndex) => {
@@ -64,8 +64,14 @@ function Inline({
             type="button"
             title={source.title}
             aria-label={`Source ${segment.index}: ${source.title}`}
+            aria-pressed={activeCitation === segment.index}
             onClick={() => onCite(segment.index)}
-            className="mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-emerald-100 px-1.5 align-text-top text-[10px] font-bold text-emerald-800 transition-colors hover:bg-emerald-200">
+            className={cn(
+              "mx-0.5 inline-grid h-[18px] min-w-[18px] -translate-y-px place-items-center rounded px-1 align-middle text-[11px] font-semibold tabular-nums leading-none transition-colors",
+              activeCitation === segment.index
+                ? "bg-primary text-primary-foreground"
+                : "bg-accent text-accent-foreground hover:bg-primary hover:text-primary-foreground"
+            )}>
             {segment.index}
           </button>
         ) : (
@@ -89,35 +95,39 @@ function Inline({
 export function AnswerContent({
   content,
   sources,
+  activeCitation,
   onCite
-}: {
-  content: string
-  sources: ChatSource[]
-  onCite: (index: number) => void
-}) {
+}: CiteProps & { content: string }) {
+  const cite = { sources, activeCitation, onCite }
+
   return (
-    <div className="chat-prose space-y-4 text-[14px] leading-7 text-slate-700">
+    <div className="answer-prose space-y-3.5 text-[15px] leading-7 text-foreground/90">
       {parseBlocks(content).map((block, index) => {
         if (block.type === "heading") {
           return (
-            <p key={index} className="font-semibold text-slate-950">
-              <Inline text={block.text} sources={sources} onCite={onCite} />
+            <p key={index} className="m-0 font-semibold text-foreground">
+              <Inline text={block.text} {...cite} />
             </p>
           )
         }
         if (block.type === "paragraph") {
           return (
-            <p key={index}>
-              <Inline text={block.lines.join(" ")} sources={sources} onCite={onCite} />
+            <p key={index} className="m-0">
+              <Inline text={block.lines.join(" ")} {...cite} />
             </p>
           )
         }
         const List = block.type
         return (
-          <List key={index} className={block.type === "ul" ? "list-disc space-y-2 pl-5" : "space-y-3"}>
+          <List
+            key={index}
+            className={cn(
+              "m-0 space-y-1.5",
+              block.type === "ul" && "list-disc pl-5 marker:text-muted-foreground"
+            )}>
             {block.items.map((item, itemIndex) => (
-              <li key={itemIndex}>
-                <Inline text={item} sources={sources} onCite={onCite} />
+              <li key={itemIndex} className="pl-0.5">
+                <Inline text={item} {...cite} />
               </li>
             ))}
           </List>

@@ -17,13 +17,17 @@ export type ExtensionHarness = {
  * Launches Chromium with the production build loaded. Set CHROMIUM_PATH to use a
  * browser other than the one bundled with the installed Playwright version.
  */
-export async function launchExtension(): Promise<ExtensionHarness> {
+export async function launchExtension(
+  options: { colorScheme?: "light" | "dark"; deviceScaleFactor?: number } = {}
+): Promise<ExtensionHarness> {
   const extensionPath = path.resolve("build/chrome-mv3-prod")
   const userDataDir = await mkdtemp(path.join(tmpdir(), "synthesize-playwright-"))
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: process.env.CHROMIUM_PATH ? undefined : "chromium",
     executablePath: process.env.CHROMIUM_PATH || undefined,
     headless: true,
+    colorScheme: options.colorScheme ?? "light",
+    deviceScaleFactor: options.deviceScaleFactor ?? 1,
     args: [
       `--disable-extensions-except=${extensionPath}`,
       `--load-extension=${extensionPath}`

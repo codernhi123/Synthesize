@@ -1,15 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import {
-  AlertCircle,
-  CheckCircle2,
-  Clock3,
-  Keyboard,
-  Loader2,
-  MessageSquareText,
-  PanelRightOpen,
-  RotateCcw
-} from "lucide-react"
+import { AlertCircle, Check, Loader2, MessageSquareText, PanelRightOpen, RotateCcw } from "lucide-react"
 
+import { Kbd, Wordmark } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import {
   AUTO_SAVE_DELAY_MS,
@@ -36,7 +28,8 @@ type DisplayCapture = PendingCapture | SavedCapture
 function SyncLine({ capture }: { capture: SavedCapture }) {
   if (capture.syncStatus === "synced") {
     return (
-      <p className="m-0 mt-2 text-xs text-muted-foreground">
+      <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
         Synced to your team workspace.
       </p>
     )
@@ -44,15 +37,15 @@ function SyncLine({ capture }: { capture: SavedCapture }) {
 
   if (capture.syncStatus === "syncing") {
     return (
-      <p className="m-0 mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />
+      <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Loader2 aria-hidden="true" className="size-3 animate-spin" />
         Syncing to your workspace…
       </p>
     )
   }
 
   return (
-    <p className="m-0 mt-2 text-xs leading-5 text-destructive">
+    <p className="m-0 text-xs leading-5 text-destructive">
       Saved locally only{capture.syncError ? `: ${capture.syncError}` : "."} It
       retries from the side panel.
     </p>
@@ -171,60 +164,45 @@ export default function CapturePopup() {
   const shortcut = navigator.platform.includes("Mac") ? "⌘⇧Y" : "Ctrl+Shift+Y"
 
   return (
-    <main className="w-[360px] bg-background p-4 text-foreground">
-      <header className="mb-4 flex items-center justify-between gap-3">
-        <div>
-          <p className="m-0 text-[11px] font-bold uppercase tracking-[0.14em] text-primary">
-            Synthesize
-          </p>
-          <h1 className="m-0 mt-1 text-lg font-semibold leading-tight">
-            Quick capture
-          </h1>
-        </div>
-        <span className="rounded-md border bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground">
-          {shortcut}
-        </span>
+    <main className="w-[340px] bg-background p-3.5 text-foreground">
+      <header className="mb-3 flex items-center justify-between gap-3 px-0.5">
+        <h1 className="m-0">
+          <Wordmark />
+        </h1>
+        <Kbd>{shortcut}</Kbd>
       </header>
 
       {status === "loading" ? (
-        <section className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+        <section className="rounded-lg border bg-card p-4 text-[13px] text-muted-foreground">
           Loading capture…
         </section>
       ) : null}
 
       {status === "pending" && capture ? (
-        <section className="overflow-hidden rounded-lg border bg-card shadow-sm">
-          <div className="flex items-center gap-2 border-b px-3 py-2 text-xs font-medium text-primary">
-            <Clock3 aria-hidden="true" className="h-4 w-4" />
-            Saving in {(remainingMs / 1000).toFixed(1)} seconds
-          </div>
-
-          <div className="p-3">
-            <p className="m-0 truncate text-sm font-semibold" title={capture.title}>
+        <section className="overflow-hidden rounded-lg border bg-card">
+          <div className="p-3.5">
+            <p className="m-0 truncate text-[13px] font-medium" title={capture.title}>
               {capture.title || "Untitled page"}
             </p>
-            <p className="m-0 mt-1 truncate text-xs text-muted-foreground">
-              {capture.url}
-            </p>
-            <blockquote className="m-0 mt-3 max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-sm leading-5">
+            <p className="m-0 mt-0.5 truncate text-[11px] text-muted-foreground">{capture.url}</p>
+            <blockquote className="m-0 mt-3 max-h-40 overflow-auto whitespace-pre-wrap border-l-2 border-primary/40 pl-3 text-[13px] leading-5 text-foreground/85">
               {capture.text}
             </blockquote>
           </div>
 
-          <div className="h-1 bg-muted" aria-hidden="true">
+          <div className="h-0.5 bg-muted" aria-hidden="true">
             <div
               className="h-full bg-primary transition-[width] duration-75"
               style={{ width: `${progress}%` }}
             />
           </div>
 
-          <div className="p-3 pt-2">
-            <Button
-              className="w-full gap-2"
-              variant="outline"
-              type="button"
-              onClick={handleRevert}>
-              <RotateCcw aria-hidden="true" className="h-4 w-4" />
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+            <span className="text-xs tabular-nums text-muted-foreground">
+              Saving in {(remainingMs / 1000).toFixed(1)}s
+            </span>
+            <Button size="sm" variant="outline" type="button" onClick={handleRevert}>
+              <RotateCcw aria-hidden="true" className="size-3.5" />
               Revert capture
             </Button>
           </div>
@@ -232,30 +210,27 @@ export default function CapturePopup() {
       ) : null}
 
       {status === "saved" && capture ? (
-        <section className="rounded-lg border bg-card p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-primary">
-            <CheckCircle2 aria-hidden="true" className="h-5 w-5" />
+        <section className="rounded-lg border bg-card p-3.5">
+          <p className="m-0 flex items-center gap-1.5 text-[13px] font-medium">
+            <Check aria-hidden="true" className="size-4 text-primary" />
             Saved to the sidebar
-          </div>
-          <p className="m-0 mt-3 line-clamp-4 whitespace-pre-wrap rounded-md bg-muted p-3 text-sm leading-5">
+          </p>
+          <p className="m-0 mt-2.5 line-clamp-4 whitespace-pre-wrap border-l-2 pl-3 text-[13px] leading-5 text-foreground/85">
             {capture.text}
           </p>
-          <SyncLine capture={capture as SavedCapture} />
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <Button
-              className="gap-2"
-              variant="secondary"
-              type="button"
-              onClick={handleOpenSidePanel}>
-              <PanelRightOpen aria-hidden="true" className="h-4 w-4" />
+          <div className="mt-3">
+            <SyncLine capture={capture as SavedCapture} />
+          </div>
+          <div className="mt-3.5 grid grid-cols-2 gap-2">
+            <Button size="sm" variant="outline" type="button" onClick={handleOpenSidePanel}>
+              <PanelRightOpen aria-hidden="true" className="size-3.5" />
               Saved captures
             </Button>
             <Button
-              className="gap-2"
-              variant="outline"
+              size="sm"
               type="button"
               onClick={() => void openChatPage().then(() => window.close())}>
-              <MessageSquareText aria-hidden="true" className="h-4 w-4" />
+              <MessageSquareText aria-hidden="true" className="size-3.5" />
               Ask
             </Button>
           </div>
@@ -263,31 +238,25 @@ export default function CapturePopup() {
       ) : null}
 
       {status === "reverted" ? (
-        <section className="rounded-lg border bg-card p-4 text-center">
-          <RotateCcw aria-hidden="true" className="mx-auto h-6 w-6 text-primary" />
-          <p className="m-0 mt-2 text-sm font-semibold">Capture discarded</p>
-          <p className="m-0 mt-1 text-xs text-muted-foreground">
-            Nothing was saved.
-          </p>
+        <section className="rounded-lg border bg-card px-4 py-5 text-center">
+          <p className="m-0 text-[13px] font-medium">Capture discarded</p>
+          <p className="m-0 mt-1 text-xs text-muted-foreground">Nothing was saved.</p>
         </section>
       ) : null}
 
       {status === "empty" ? (
-        <section className="rounded-lg border border-dashed bg-card p-5 text-center">
-          <Keyboard aria-hidden="true" className="mx-auto h-6 w-6 text-primary" />
-          <p className="m-0 mt-2 text-sm font-semibold">Highlight text to begin</p>
+        <section className="rounded-lg border border-dashed bg-card px-4 py-5 text-center">
+          <p className="m-0 text-[13px] font-medium">Highlight text to begin</p>
           <p className="m-0 mt-1 text-xs leading-5 text-muted-foreground">
-            Select text on a webpage, then press {shortcut}.
+            Select text on a page, then press <Kbd>{shortcut}</Kbd>
           </p>
         </section>
       ) : null}
 
       {status === "error" ? (
-        <section className="rounded-lg border border-destructive/30 bg-destructive/10 p-4">
-          <div className="flex items-start gap-2 text-sm text-destructive">
-            <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-            <p className="m-0 leading-5">{error}</p>
-          </div>
+        <section className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3.5 text-[13px] leading-5 text-destructive">
+          <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <p className="m-0">{error}</p>
         </section>
       ) : null}
     </main>

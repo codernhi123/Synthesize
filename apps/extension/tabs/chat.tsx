@@ -1,21 +1,14 @@
 import type { CaptureRecord, ChatSource, ChatTurn } from "@synthesize/shared"
 import {
   AlertCircle,
+  ArrowRight,
   ArrowUp,
-  BookOpen,
   Check,
   Copy,
-  ExternalLink,
-  FileText,
-  Globe2,
-  History,
-  Library,
-  Loader2,
   Menu,
-  MessageSquarePlus,
+  Plus,
   RotateCcw,
   Search,
-  Sparkles,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -23,10 +16,12 @@ import {
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import { LogoMark, Wordmark } from "@/components/brand"
 import { AnswerContent } from "@/components/chat/AnswerContent"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { askQuestion, checkHealth, errorMessage, listCaptures } from "@/utils/api"
+import { hostnameOf } from "@/utils/captureSync"
 import {
   loadConversations,
   saveConversations,
@@ -34,20 +29,14 @@ import {
   type ChatMessage,
   type Conversation
 } from "@/utils/chatStorage"
-import { hostnameOf } from "@/utils/captureSync"
 
+import "../style.css"
 import "./chat.css"
 
 const starterQuestions = [
   "What are the main themes across my captures?",
   "Which findings have the strongest evidence?",
   "Turn my captures into a one-page brief"
-]
-
-const followUps = [
-  "Summarize this in three bullet points",
-  "What evidence would weaken this conclusion?",
-  "What should we capture next to fill the gaps?"
 ]
 
 type Workspace = {
@@ -66,45 +55,31 @@ function startOfDay(date: Date) {
 function groupLabel(iso: string) {
   const days = (startOfDay(new Date()) - startOfDay(new Date(iso))) / 86_400_000
   if (days < 1) return "Today"
-  if (days < 7) return "Last 7 days"
+  if (days < 7) return "Previous 7 days"
   return "Older"
-}
-
-function formatStamp(iso: string) {
-  const date = new Date(iso)
-  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-  return groupLabel(iso) === "Today"
-    ? `Today, ${time}`
-    : `${date.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`
 }
 
 function relativeTime(iso: string) {
   const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000)
   if (minutes < 1) return "just now"
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`
+  if (minutes < 60) return `${minutes} min ago`
   const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`
+  if (hours < 24) return `${hours} h ago`
   const days = Math.round(hours / 24)
-  return `${days} day${days === 1 ? "" : "s"} ago`
+  return `${days} d ago`
 }
 
-function BrandMark({ compact = false }: { compact?: boolean }) {
+function StatusDot({ online }: { online: boolean | null }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#173f33] text-white shadow-sm">
-        <Sparkles className="size-4" strokeWidth={2.2} />
-      </div>
-      {compact ? null : (
-        <div>
-          <p className="text-[15px] font-semibold tracking-[-0.02em] text-slate-950">
-            Synthesize
-          </p>
-          <p className="text-[11px] font-medium text-slate-500">
-            Research workspace
-          </p>
-        </div>
+    <span
+      aria-hidden="true"
+      className={cn(
+        "size-1.5 shrink-0 rounded-full",
+        online === null && "bg-muted-foreground/40",
+        online === true && "bg-success",
+        online === false && "bg-destructive"
       )}
-    </div>
+    />
   )
 }
 
@@ -156,14 +131,14 @@ function AppSidebar({
   return (
     <aside
       className={cn(
-        "h-screen flex-col border-r border-slate-200/80 bg-white/95 px-3 py-4 backdrop-blur-xl lg:static lg:flex lg:bg-white/80",
-        open ? "fixed inset-y-0 left-0 z-30 flex w-[270px] shadow-2xl lg:w-auto lg:shadow-none" : "hidden"
+        "h-screen flex-col border-r bg-background px-3 pb-3 pt-4 lg:static lg:flex",
+        open ? "fixed inset-y-0 left-0 z-30 flex w-[264px] shadow-xl lg:w-auto lg:shadow-none" : "hidden"
       )}>
-      <div className="flex items-center justify-between px-2">
-        <BrandMark />
+      <div className="flex items-center justify-between px-1.5">
+        <Wordmark />
         <Button
           aria-label="Close navigation"
-          className="size-8 rounded-lg text-slate-500 hover:text-slate-900 lg:hidden"
+          className="size-8 lg:hidden"
           size="icon"
           variant="ghost"
           onClick={onClose}>
@@ -171,183 +146,114 @@ function AppSidebar({
         </Button>
       </div>
 
-      <Button className="mt-6 w-full justify-start gap-2.5 rounded-xl shadow-sm" onClick={onNew}>
-        <MessageSquarePlus className="size-4" />
+      <Button className="mt-5 w-full justify-start" variant="outline" size="sm" onClick={onNew}>
+        <Plus className="size-4" />
         New conversation
       </Button>
 
-      <label className="mt-3 flex h-10 w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-500 shadow-sm focus-within:border-emerald-300">
-        <Search className="size-4 shrink-0" />
+      <label className="mt-2 flex h-8 items-center gap-2 rounded-md px-2.5 text-muted-foreground focus-within:bg-card focus-within:ring-1 focus-within:ring-border">
+        <Search className="size-3.5 shrink-0" />
         <input
           ref={searchRef}
           aria-label="Search conversations"
-          className="min-w-0 flex-1 border-0 bg-transparent text-slate-900 outline-none placeholder:text-slate-500"
-          placeholder="Search conversations"
+          className="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+          placeholder="Search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <kbd className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-          ⌘K
-        </kbd>
+        <span className="text-[11px]">⌘K</span>
       </label>
 
-      <nav className="chat-scroll mt-6 min-h-0 flex-1 overflow-y-auto px-1" aria-label="Conversations">
+      <nav className="scroll-thin mt-4 min-h-0 flex-1 overflow-y-auto" aria-label="Conversations">
         {groups.length === 0 ? (
-          <p className="px-2 text-xs leading-5 text-slate-400">
-            {query ? "No conversations match." : "Your conversations appear here."}
+          <p className="px-2.5 text-xs leading-5 text-muted-foreground">
+            {query ? "No conversations match." : "Conversations you start appear here."}
           </p>
         ) : null}
         {groups.map(([label, items]) => (
-          <div className="mb-6" key={label}>
-            <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
-              {label}
-            </p>
-            <div className="space-y-1">
-              {items.map((item) => {
-                const active = item.id === activeId
-                return (
-                  <div
-                    key={item.id}
-                    className={cn(
-                      "group flex items-center rounded-lg transition-colors",
-                      active ? "bg-emerald-50" : "hover:bg-slate-100"
-                    )}>
-                    <button
-                      type="button"
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => onSelect(item.id)}
-                      className={cn(
-                        "flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-[13px] font-medium",
-                        active ? "text-emerald-950" : "text-slate-600 group-hover:text-slate-950"
-                      )}>
-                      <History
-                        className={cn(
-                          "size-3.5 shrink-0",
-                          active ? "text-emerald-700" : "text-slate-400"
-                        )}
-                      />
-                      <span className="truncate">{item.title}</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete conversation ${item.title}`}
-                      onClick={() => onDelete(item.id)}
-                      className="mr-1 hidden rounded p-1 text-slate-400 hover:bg-white hover:text-red-600 group-hover:block">
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
+          <div className="mb-4" key={label}>
+            <p className="mb-1 px-2.5 text-[11px] font-medium text-muted-foreground">{label}</p>
+            {items.map((item) => {
+              const active = item.id === activeId
+              return (
+                <div
+                  key={item.id}
+                  className={cn(
+                    "group flex items-center rounded-md",
+                    active ? "bg-accent text-accent-foreground" : "text-foreground/80 hover:bg-muted"
+                  )}>
+                  <button
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => onSelect(item.id)}
+                    className="min-w-0 flex-1 truncate px-2.5 py-1.5 text-left text-[13px]">
+                    {item.title}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete conversation ${item.title}`}
+                    onClick={() => onDelete(item.id)}
+                    className="mr-1 hidden rounded p-1 text-muted-foreground hover:text-destructive group-hover:block">
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              )
+            })}
           </div>
         ))}
       </nav>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <div className="grid size-8 place-items-center rounded-lg bg-violet-100 text-xs font-bold text-violet-700">
-            DW
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold text-slate-900">Default workspace</p>
-            <p className="flex items-center gap-1.5 text-[10px] text-slate-500">
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "size-1.5 rounded-full",
-                  workspace.online === null && "bg-slate-300",
-                  workspace.online === true && "bg-emerald-500",
-                  workspace.online === false && "bg-red-500"
-                )}
-              />
-              {workspace.online === false
-                ? "Backend offline"
-                : `${workspace.captures.length} captures`}
-            </p>
-          </div>
-        </div>
+      <div className="flex items-center gap-2 border-t px-2.5 pt-3 text-xs">
+        <StatusDot online={workspace.online} />
+        <span className="truncate font-medium text-foreground">Default workspace</span>
+        <span className="ml-auto shrink-0 text-muted-foreground">
+          {workspace.online === false ? "Offline" : `${workspace.captures.length} captures`}
+        </span>
       </div>
     </aside>
   )
 }
 
-function ChatHeader({
-  conversation,
-  workspace,
-  onOpenNav,
-  onDelete
-}: {
-  conversation: Conversation | null
-  workspace: Workspace
-  onOpenNav: () => void
-  onDelete: () => void
-}) {
-  return (
-    <header className="flex h-16 shrink-0 items-center border-b border-slate-200/80 bg-white/80 px-4 backdrop-blur-xl sm:px-6">
-      <div className="mr-3 flex lg:hidden">
-        <Button aria-label="Open navigation" size="icon" variant="ghost" onClick={onOpenNav}>
-          <Menu className="size-5" />
-        </Button>
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <h1 className="truncate text-sm font-semibold tracking-[-0.01em] text-slate-950 sm:text-[15px]">
-            {conversation?.title ?? "New conversation"}
-          </h1>
-          {conversation ? (
-            <span className="hidden items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700 sm:inline-flex">
-              <Check className="size-3" />
-              Saved
-            </span>
-          ) : null}
-        </div>
-        <p className="mt-0.5 hidden text-[11px] text-slate-500 sm:block">
-          Default workspace · {workspace.captures.length} workspace sources
-        </p>
-      </div>
-      {conversation ? (
-        <Button aria-label="Delete conversation" size="icon" variant="ghost" onClick={onDelete}>
-          <Trash2 className="size-4" />
-        </Button>
-      ) : null}
-    </header>
-  )
-}
-
 function UserMessage({ message }: { message: ChatMessage }) {
   return (
-    <article className="flex justify-end gap-3">
-      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-tr-md bg-[#173f33] px-4 py-3 text-[14px] leading-6 text-white shadow-sm sm:max-w-[72%]">
+    <div className="flex justify-end">
+      <p className="m-0 max-w-[80%] whitespace-pre-wrap rounded-lg bg-secondary px-3.5 py-2 text-[14px] leading-6 text-secondary-foreground">
         {message.content}
-      </div>
-      <div className="grid size-8 shrink-0 place-items-center rounded-full bg-slate-900 text-[11px] font-bold text-white">
-        You
-      </div>
-    </article>
-  )
-}
-
-function AssistantAvatar() {
-  return (
-    <div className="grid size-8 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200">
-      <Sparkles className="size-4" />
+      </p>
     </div>
   )
 }
 
 function AssistantMessage({
   message,
+  activeCitation,
   onCite,
   onFeedback,
   onRetry
 }: {
   message: ChatMessage
+  activeCitation: number | null
   onCite: (index: number) => void
   onFeedback: (feedback: "up" | "down") => void
   onRetry: () => void
 }) {
   const [copied, setCopied] = useState(false)
   const sources = message.sources ?? []
+
+  if (message.error) {
+    return (
+      <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3.5">
+        <p className="m-0 flex items-start gap-2 text-[13px] leading-5 text-destructive">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          {message.content}
+        </p>
+        <Button className="mt-3" size="sm" variant="outline" onClick={onRetry}>
+          <RotateCcw className="size-3.5" />
+          Try again
+        </Button>
+      </div>
+    )
+  }
 
   async function handleCopy() {
     await navigator.clipboard.writeText(message.content)
@@ -356,65 +262,45 @@ function AssistantMessage({
   }
 
   return (
-    <article className="flex gap-3 sm:gap-4" aria-label="Synthesize answer">
-      <AssistantAvatar />
-      <div className="min-w-0 flex-1">
-        <div className="mb-3 flex items-center gap-2">
-          <p className="text-sm font-semibold text-slate-950">Synthesize</p>
-          <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500">
-            Research model
-          </span>
-        </div>
-
-        {message.error ? (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-4" role="alert">
-            <p className="flex items-start gap-2 text-[13px] leading-6 text-red-800">
-              <AlertCircle className="mt-1 size-4 shrink-0" />
-              {message.content}
-            </p>
-            <Button className="mt-3 gap-2" size="sm" variant="outline" onClick={onRetry}>
-              <RotateCcw className="size-3.5" />
-              Try again
-            </Button>
-          </div>
-        ) : (
-          <>
-            <AnswerContent content={message.content} sources={sources} onCite={onCite} />
-            <div className="mt-4 flex items-center gap-1">
-              <Button
-                aria-label={copied ? "Copied" : "Copy answer"}
-                className="size-8"
-                size="icon"
-                variant="ghost"
-                onClick={() => void handleCopy()}>
-                {copied ? <Check className="size-3.5 text-emerald-700" /> : <Copy className="size-3.5" />}
-              </Button>
-              <Button
-                aria-label="Helpful answer"
-                aria-pressed={message.feedback === "up"}
-                className={cn("size-8", message.feedback === "up" && "bg-emerald-50 text-emerald-700")}
-                size="icon"
-                variant="ghost"
-                onClick={() => onFeedback("up")}>
-                <ThumbsUp className="size-3.5" />
-              </Button>
-              <Button
-                aria-label="Unhelpful answer"
-                aria-pressed={message.feedback === "down"}
-                className={cn("size-8", message.feedback === "down" && "bg-red-50 text-red-700")}
-                size="icon"
-                variant="ghost"
-                onClick={() => onFeedback("down")}>
-                <ThumbsDown className="size-3.5" />
-              </Button>
-              <span className="ml-2 text-[11px] text-slate-400">
-                {sources.length
-                  ? `Answered from ${sources.length} source${sources.length === 1 ? "" : "s"}`
-                  : "No sources cited"}
-              </span>
-            </div>
-          </>
-        )}
+    <article aria-label="Synthesize answer">
+      <AnswerContent
+        content={message.content}
+        sources={sources}
+        activeCitation={activeCitation}
+        onCite={onCite}
+      />
+      <div className="mt-3 flex items-center gap-0.5 text-muted-foreground">
+        <Button
+          aria-label={copied ? "Copied" : "Copy answer"}
+          className="size-7"
+          size="icon"
+          variant="ghost"
+          onClick={() => void handleCopy()}>
+          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+        </Button>
+        <Button
+          aria-label="Helpful answer"
+          aria-pressed={message.feedback === "up"}
+          className={cn("size-7", message.feedback === "up" && "text-primary")}
+          size="icon"
+          variant="ghost"
+          onClick={() => onFeedback("up")}>
+          <ThumbsUp className="size-3.5" />
+        </Button>
+        <Button
+          aria-label="Unhelpful answer"
+          aria-pressed={message.feedback === "down"}
+          className={cn("size-7", message.feedback === "down" && "text-destructive")}
+          size="icon"
+          variant="ghost"
+          onClick={() => onFeedback("down")}>
+          <ThumbsDown className="size-3.5" />
+        </Button>
+        <span className="ml-2 text-xs">
+          {sources.length
+            ? `${sources.length} source${sources.length === 1 ? "" : "s"} cited`
+            : "No sources cited"}
+        </span>
       </div>
     </article>
   )
@@ -422,13 +308,18 @@ function AssistantMessage({
 
 function ThinkingMessage() {
   return (
-    <article className="flex gap-3 sm:gap-4" aria-live="polite">
-      <AssistantAvatar />
-      <div className="flex items-center gap-2 pt-1.5 text-[13px] text-slate-500">
-        <Loader2 className="size-4 animate-spin text-emerald-700" />
-        Searching your workspace…
-      </div>
-    </article>
+    <p className="m-0 flex items-center gap-2 text-[13px] text-muted-foreground" aria-live="polite">
+      <span className="flex gap-1" aria-hidden="true">
+        {[0, 150, 300].map((delay) => (
+          <span
+            key={delay}
+            className="size-1.5 animate-pulse rounded-full bg-muted-foreground/60"
+            style={{ animationDelay: `${delay}ms` }}
+          />
+        ))}
+      </span>
+      Searching your workspace
+    </p>
   )
 }
 
@@ -442,31 +333,32 @@ function EmptyState({
   const hasCaptures = workspace.captures.length > 0
 
   return (
-    <div className="flex flex-col items-center pt-10 text-center sm:pt-16">
-      <BrandMark compact />
-      <h2 className="mt-5 text-xl font-semibold tracking-[-0.02em] text-slate-950">
+    <div className="pt-[12vh]">
+      <LogoMark className="size-9" />
+      <h2 className="mt-5 text-xl font-semibold tracking-[-0.015em] text-foreground">
         Ask across your captures
       </h2>
-      <p className="mt-2 max-w-md text-[13px] leading-6 text-slate-500">
+      <p className="mt-1.5 max-w-md text-[14px] leading-6 text-muted-foreground">
         {workspace.online === false
           ? "The Synthesize backend is offline. Start it, then reload this page."
           : hasCaptures
-            ? "Answers cite the pages your team captured, so you can check every claim."
-            : "Your workspace has no captures yet. Highlight text on any page and press Ctrl/⌘ + Shift + Y, then come back here."}
+            ? "Answers come only from pages your team captured, and every claim links to its source."
+            : "Nothing is captured yet. Highlight text on any page and press Ctrl/⌘ + Shift + Y, then come back."}
       </p>
       {hasCaptures ? (
-        <div className="mt-6 grid w-full max-w-lg gap-2">
+        <ul className="m-0 mt-7 grid max-w-lg list-none gap-1.5 p-0">
           {starterQuestions.map((question) => (
-            <button
-              type="button"
-              key={question}
-              onClick={() => onAsk(question)}
-              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-[13px] font-medium text-slate-600 shadow-sm transition-colors hover:border-emerald-200 hover:bg-emerald-50/50 hover:text-emerald-900">
-              <Sparkles className="size-3.5 shrink-0 text-emerald-600" />
-              {question}
-            </button>
+            <li key={question}>
+              <button
+                type="button"
+                onClick={() => onAsk(question)}
+                className="group flex w-full items-center justify-between gap-3 rounded-md border bg-card px-3.5 py-2.5 text-left text-[13px] text-foreground/85 transition-colors hover:border-input hover:text-foreground">
+                {question}
+                <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : null}
     </div>
   )
@@ -488,67 +380,53 @@ function Composer({
   const canSend = value.trim().length > 0 && !disabled
 
   return (
-    <div className="shrink-0 border-t border-slate-200/80 bg-white/85 px-3 py-3 backdrop-blur-xl sm:px-6 sm:py-4">
-      <form
-        className="mx-auto max-w-3xl"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (canSend) onSend()
-        }}>
-        <div className="rounded-2xl border border-slate-200 bg-white p-2 shadow-[0_12px_35px_rgba(15,23,42,0.08)] ring-1 ring-slate-950/[0.02] transition-shadow focus-within:border-emerald-300 focus-within:shadow-[0_14px_40px_rgba(16,94,70,0.12)]">
-          <textarea
-            ref={inputRef}
-            aria-label="Message Synthesize"
-            className="min-h-[76px] w-full resize-none border-0 bg-transparent px-3 py-2 text-sm leading-6 text-slate-900 outline-none placeholder:text-slate-400"
-            placeholder="Ask across your workspace sources..."
-            rows={2}
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                if (canSend) onSend()
-              }
-            }}
-          />
-          <div className="flex items-center gap-1 px-1 pb-1">
-            <span className="ml-1 hidden items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 sm:flex">
-              <Globe2 className="size-3.5 text-emerald-700" />
-              Workspace sources
-            </span>
-            <div className="ml-auto flex items-center gap-2">
-              <span className="hidden text-[10px] text-slate-400 sm:block">
-                Enter to send · Shift + Enter for a new line
-              </span>
-              <Button
-                aria-label="Send message"
-                className="size-9 rounded-xl"
-                size="icon"
-                type="submit"
-                disabled={!canSend}>
-                <ArrowUp className="size-4" strokeWidth={2.4} />
-              </Button>
-            </div>
-          </div>
-        </div>
-        <p className="mt-2 text-center text-[10px] text-slate-400">
-          Synthesize can make mistakes. Check cited sources before making decisions.
-        </p>
-      </form>
-    </div>
+    <form
+      className="mx-auto w-full max-w-[720px] px-5 pb-5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (canSend) onSend()
+      }}>
+      <div className="flex items-end gap-2 rounded-lg border border-input bg-card p-2 pl-3.5 shadow-sm transition-shadow focus-within:border-ring/50 focus-within:ring-2 focus-within:ring-ring/10">
+        <textarea
+          ref={inputRef}
+          aria-label="Message Synthesize"
+          className="max-h-48 min-h-[44px] flex-1 resize-none border-0 bg-transparent py-1.5 text-[14px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+          placeholder="Ask about your captures"
+          rows={2}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              if (canSend) onSend()
+            }
+          }}
+        />
+        <Button
+          aria-label="Send message"
+          className="size-8 shrink-0"
+          size="icon"
+          type="submit"
+          disabled={!canSend}>
+          <ArrowUp className="size-4" />
+        </Button>
+      </div>
+      <p className="mt-2 flex justify-between gap-4 px-1 text-[11px] text-muted-foreground">
+        <span>Answers can be wrong. Check the cited sources.</span>
+        <span className="hidden sm:inline">Enter to send · Shift + Enter for a new line</span>
+      </p>
+    </form>
   )
 }
 
 function SourcePanel({
   workspace,
   message,
-  highlighted,
-  onFollowUp
+  highlighted
 }: {
   workspace: Workspace
   message: ChatMessage | null
   highlighted: number | null
-  onFollowUp: (question: string) => void
 }) {
   const sources = message?.sources ?? []
   const indexed = workspace.captures.filter((capture) => capture.status === "indexed").length
@@ -562,135 +440,68 @@ function SourcePanel({
   }, [highlighted])
 
   return (
-    <aside className="chat-scroll hidden h-screen overflow-y-auto border-l border-slate-200/80 bg-[#fbfcfa] px-5 py-5 xl:block">
-      <h2 className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
-        Conversation context
-      </h2>
+    <aside className="hidden h-screen flex-col border-l bg-background xl:flex">
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b px-5">
+        <h2 className="text-sm font-semibold">Sources</h2>
+        {sources.length ? (
+          <span className="text-sm text-muted-foreground">{sources.length}</span>
+        ) : null}
+      </div>
 
-      <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex items-start gap-3">
-          <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-800">
-            <Library className="size-4" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-950">Default workspace</p>
-            <p className="mt-1 text-[11px] leading-4 text-slate-500">
-              {workspace.online === false
-                ? "Backend offline"
-                : `${workspace.captures.length} sources${latest ? ` · Updated ${relativeTime(latest)}` : ""}`}
-            </p>
-          </div>
-        </div>
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <div className="rounded-lg bg-slate-50 p-2.5">
-            <p className="text-lg font-semibold tracking-tight text-slate-950">
-              {workspace.captures.length}
-            </p>
-            <p className="text-[10px] text-slate-500">Captures</p>
-          </div>
-          <div className="rounded-lg bg-slate-50 p-2.5">
-            <p className="text-lg font-semibold tracking-tight text-slate-950">{indexed}</p>
-            <p className="text-[10px] text-slate-500">Searchable</p>
-          </div>
-        </div>
-      </section>
-
-      <section className="mt-7">
-        <h2 className="mb-3 text-xs font-bold text-slate-900">Sources in this answer</h2>
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3">
         {sources.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-300 p-3 text-[11px] leading-5 text-slate-500">
-            Cited captures appear here after you ask a question.
+          <p className="px-2 py-1 text-[13px] leading-5 text-muted-foreground">
+            The captures an answer cites are listed here, linked to the original page.
           </p>
         ) : null}
-        <div className="space-y-2.5">
+        <ol className="m-0 grid list-none gap-1 p-0">
           {sources.map((source: ChatSource) => (
-            <a
-              key={source.index}
-              ref={(node) => {
-                if (node) sourceRefs.current.set(source.index, node)
-                else sourceRefs.current.delete(source.index)
-              }}
-              href={source.url}
-              target="_blank"
-              rel="noreferrer"
-              className={cn(
-                "group block w-full rounded-xl border bg-white p-3 text-left no-underline shadow-sm transition-all hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-md",
-                highlighted === source.index
-                  ? "border-emerald-400 ring-2 ring-emerald-200"
-                  : "border-slate-200"
-              )}>
-              <div className="flex items-start gap-2.5">
-                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-emerald-50 text-[10px] font-bold text-emerald-700">
-                  {source.index}
+            <li key={source.index}>
+              <a
+                ref={(node) => {
+                  if (node) sourceRefs.current.set(source.index, node)
+                  else sourceRefs.current.delete(source.index)
+                }}
+                href={source.url}
+                target="_blank"
+                rel="noreferrer"
+                className={cn(
+                  "block rounded-md border p-3 no-underline transition-colors",
+                  highlighted === source.index
+                    ? "border-ring/40 bg-card shadow-sm"
+                    : "border-transparent hover:border-border hover:bg-card"
+                )}>
+                <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <span className="grid h-[18px] min-w-[18px] place-items-center rounded bg-accent px-1 font-semibold tabular-nums text-accent-foreground">
+                    {source.index}
+                  </span>
+                  <span className="truncate">{source.siteName || hostnameOf(source.url)}</span>
                 </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400">
-                    <Globe2 className="size-3" />
-                    {source.siteName || hostnameOf(source.url)}
-                  </div>
-                  <p className="mt-1.5 line-clamp-2 text-xs font-semibold leading-5 text-slate-800 group-hover:text-emerald-900">
-                    {source.title}
-                  </p>
-                  <p className="mt-1.5 line-clamp-3 text-[11px] leading-4 text-slate-500">
-                    {source.snippet}
-                  </p>
-                </div>
-                <ExternalLink className="size-3.5 shrink-0 text-slate-300 group-hover:text-emerald-600" />
-              </div>
-            </a>
+                <span className="mt-1.5 block text-[13px] font-medium leading-5 text-foreground">
+                  {source.title}
+                </span>
+                <span className="mt-1 line-clamp-3 block text-xs leading-[1.125rem] text-muted-foreground">
+                  {source.snippet}
+                </span>
+              </a>
+            </li>
           ))}
+        </ol>
+      </div>
+
+      <dl className="m-0 grid shrink-0 grid-cols-2 gap-3 border-t px-5 py-4 text-xs">
+        <div>
+          <dt className="text-muted-foreground">Captures</dt>
+          <dd className="m-0 mt-0.5 font-medium tabular-nums">{workspace.captures.length}</dd>
         </div>
-      </section>
-
-      {message ? (
-        <>
-          <section className="mt-7">
-            <h2 className="mb-3 text-xs font-bold text-slate-900">Suggested follow-ups</h2>
-            <div className="space-y-2">
-              {followUps.map((suggestion) => (
-                <button
-                  type="button"
-                  key={suggestion}
-                  onClick={() => onFollowUp(suggestion)}
-                  className="flex w-full items-start gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left text-[11px] font-medium leading-5 text-slate-600 transition-colors hover:border-emerald-200 hover:bg-emerald-50/50 hover:text-emerald-900">
-                  <Sparkles className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
-                  {suggestion}
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className="mt-7 rounded-xl border border-dashed border-slate-300 p-3">
-            <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
-              <FileText className="size-3.5 text-slate-500" />
-              Answer details
-            </div>
-            <div className="mt-3 space-y-2 text-[10px] text-slate-500">
-              <div className="flex justify-between">
-                <span>Generated</span>
-                <span className="font-medium text-slate-700">{relativeTime(message.createdAt)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Source coverage</span>
-                <span className="font-medium text-slate-700">
-                  {sources.length} of {workspace.captures.length}
-                </span>
-              </div>
-            </div>
-          </section>
-        </>
-      ) : (
-        <section className="mt-7 rounded-xl border border-emerald-200 bg-emerald-50/80 p-4">
-          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.1em] text-emerald-800">
-            <BookOpen className="size-3.5" />
-            How answers work
-          </p>
-          <p className="mt-2 text-[12px] leading-5 text-emerald-950">
-            Synthesize searches the captures in this workspace, answers only from
-            them, and numbers each claim so you can open the original page.
-          </p>
-        </section>
-      )}
+        <div>
+          <dt className="text-muted-foreground">Searchable</dt>
+          <dd className="m-0 mt-0.5 font-medium tabular-nums">{indexed}</dd>
+        </div>
+        {latest ? (
+          <p className="col-span-2 m-0 text-muted-foreground">Last capture {relativeTime(latest)}</p>
+        ) : null}
+      </dl>
     </aside>
   )
 }
@@ -712,10 +523,7 @@ function ChatPage() {
 
   const refreshWorkspace = useCallback(async () => {
     const online = await checkHealth()
-    let captures: CaptureRecord[] = []
-    if (online) {
-      captures = await listCaptures().catch(() => [])
-    }
+    const captures = online ? await listCaptures().catch(() => []) : []
     setWorkspace({ online, captures })
   }, [])
 
@@ -732,15 +540,15 @@ function ChatPage() {
   }, [messages.length, pending])
 
   const selectedMessage = useMemo(() => {
-    const assistantMessages = messages.filter(
-      (message) => message.role === "assistant" && !message.error
-    )
+    const answers = messages.filter((message) => message.role === "assistant" && !message.error)
     return (
-      assistantMessages.find((message) => message.id === selectedMessageId) ??
-      assistantMessages[assistantMessages.length - 1] ??
+      answers.find((message) => message.id === selectedMessageId) ??
+      answers[answers.length - 1] ??
       null
     )
   }, [messages, selectedMessageId])
+
+  const activeHighlight = selectedMessage?.id === selectedMessageId ? highlighted : null
 
   function persist(next: Conversation[]) {
     const sorted = [...next].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -835,11 +643,11 @@ function ChatPage() {
   }
 
   return (
-    <div className="chat-shell min-h-screen bg-[#f7f8f5] text-slate-900">
+    <div className="chat-shell min-h-screen bg-background text-foreground">
       {navOpen ? (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-20 bg-slate-950/20 lg:hidden"
+          className="fixed inset-0 z-20 bg-foreground/20 lg:hidden"
           onClick={() => setNavOpen(false)}
         />
       ) : null}
@@ -858,26 +666,36 @@ function ChatPage() {
         }}
         onDelete={deleteConversation}
       />
-      <main className="flex h-screen min-w-0 flex-col bg-[#f8faf8]">
-        <ChatHeader
-          conversation={active}
-          workspace={workspace}
-          onOpenNav={() => setNavOpen(true)}
-          onDelete={() => active && deleteConversation(active.id)}
-        />
-        <section className="chat-scroll min-h-0 flex-1 overflow-y-auto px-4 py-8 sm:px-6 sm:py-10">
-          <div className="mx-auto max-w-3xl space-y-9">
+      <main className="flex h-screen min-w-0 flex-col bg-card">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4 sm:px-5">
+          <Button
+            aria-label="Open navigation"
+            className="size-8 lg:hidden"
+            size="icon"
+            variant="ghost"
+            onClick={() => setNavOpen(true)}>
+            <Menu className="size-4" />
+          </Button>
+          <h1 className="min-w-0 flex-1 truncate text-sm font-medium">
+            {active?.title ?? "New conversation"}
+          </h1>
+          {active ? (
+            <Button
+              aria-label="Delete conversation"
+              className="size-8"
+              size="icon"
+              variant="ghost"
+              onClick={() => deleteConversation(active.id)}>
+              <Trash2 className="size-4" />
+            </Button>
+          ) : null}
+        </header>
+
+        <section className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-[720px] space-y-8 px-5 py-8">
             {messages.length === 0 && !pending ? (
               <EmptyState workspace={workspace} onAsk={(question) => void ask(question, null)} />
-            ) : (
-              <div className="flex items-center justify-center gap-3">
-                <span className="h-px flex-1 bg-slate-200" />
-                <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-                  {formatStamp(active?.createdAt ?? new Date().toISOString())}
-                </span>
-                <span className="h-px flex-1 bg-slate-200" />
-              </div>
-            )}
+            ) : null}
             {messages.map((message) =>
               message.role === "user" ? (
                 <UserMessage key={message.id} message={message} />
@@ -885,6 +703,7 @@ function ChatPage() {
                 <AssistantMessage
                   key={message.id}
                   message={message}
+                  activeCitation={message.id === selectedMessage?.id ? activeHighlight : null}
                   onRetry={retryLast}
                   onCite={(index) => {
                     setSelectedMessageId(message.id)
@@ -912,6 +731,7 @@ function ChatPage() {
             <div ref={bottomRef} />
           </div>
         </section>
+
         <Composer
           value={input}
           disabled={pending}
@@ -920,12 +740,7 @@ function ChatPage() {
           onSend={() => void ask(input, active)}
         />
       </main>
-      <SourcePanel
-        workspace={workspace}
-        message={selectedMessage}
-        highlighted={selectedMessage?.id === selectedMessageId ? highlighted : null}
-        onFollowUp={(question) => void ask(question, active)}
-      />
+      <SourcePanel workspace={workspace} message={selectedMessage} highlighted={activeHighlight} />
     </div>
   )
 }

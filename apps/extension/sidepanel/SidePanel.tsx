@@ -5,17 +5,10 @@ import {
   type CaptureDraftField,
   type CaptureType
 } from "@synthesize/shared"
-import {
-  AlertCircle,
-  CheckCircle2,
-  FileText,
-  Loader2,
-  MessageSquareText,
-  RefreshCw,
-  Trash2
-} from "lucide-react"
+import { FileText, Loader2, MessageSquareText, RefreshCw, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react"
 
+import { Wordmark } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
@@ -58,7 +51,7 @@ type DraftForm = {
 type FieldErrors = Partial<Record<CaptureDraftField, string>>
 
 const inputClass =
-  "w-full rounded-md border border-input bg-card px-3 py-2 text-sm text-foreground shadow-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/15 aria-[invalid=true]:border-destructive"
+  "w-full rounded-md border border-input bg-card px-3 py-2 text-[13px] text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-ring/50 focus:ring-2 focus:ring-ring/10 aria-[invalid=true]:border-destructive/60 aria-[invalid=true]:ring-destructive/10"
 
 function Field({
   label,
@@ -77,7 +70,7 @@ function Field({
 
   return (
     <div className="grid gap-1.5">
-      <label className="text-xs font-semibold text-foreground" htmlFor={id}>
+      <label className="text-xs font-medium text-foreground" htmlFor={id}>
         {label}
       </label>
       {children({ id, invalid: Boolean(error), describedBy: message ? messageId : undefined })}
@@ -104,8 +97,8 @@ function SyncBadge({
 }) {
   if (capture.syncStatus === "synced") {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-primary">
-        <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
+      <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
         In workspace
       </span>
     )
@@ -113,24 +106,24 @@ function SyncBadge({
 
   if (capture.syncStatus === "syncing") {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-        <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-        Syncing…
+      <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <Loader2 aria-hidden="true" className="size-3 animate-spin" />
+        Syncing
       </span>
     )
   }
 
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-destructive">
-      <AlertCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
       <span className="truncate" title={capture.syncError}>
         Not synced{capture.syncError ? `: ${capture.syncError}` : ""}
       </span>
       <button
         type="button"
         onClick={onRetry}
-        className="inline-flex shrink-0 items-center gap-1 rounded px-1 font-semibold text-primary hover:underline">
-        <RefreshCw aria-hidden="true" className="h-3 w-3" />
+        className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline">
+        <RefreshCw aria-hidden="true" className="size-3" />
         Retry
       </button>
     </span>
@@ -304,75 +297,65 @@ export function SidePanel() {
   }
 
   return (
-    <main className="grid min-h-screen content-start gap-5 bg-background p-5 text-foreground">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <p className="m-0 text-[11px] font-bold uppercase tracking-[0.14em] text-primary">
-            Synthesize
-          </p>
-          <h1 className="m-0 mt-1 text-xl font-semibold leading-tight">
-            Capture research
+    <main className="grid min-h-screen content-start gap-5 bg-background px-4 py-4 text-foreground">
+      <header className="grid gap-2">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="m-0">
+            <Wordmark />
           </h1>
-          <p
-            className={cn(
-              "m-0 mt-1.5 inline-flex items-center gap-1.5 text-[11px]",
-              backendOnline === false ? "text-destructive" : "text-muted-foreground"
-            )}>
-            <span
-              aria-hidden="true"
-              className={cn(
-                "h-1.5 w-1.5 rounded-full",
-                backendOnline === null && "bg-muted-foreground",
-                backendOnline === true && "bg-emerald-500",
-                backendOnline === false && "bg-destructive"
-              )}
-            />
-            {backendOnline === null
-              ? "Checking backend…"
-              : backendOnline
-                ? "Backend connected"
-                : "Backend offline"}
-          </p>
+          <Button size="sm" variant="ghost" type="button" onClick={() => void openChatPage()}>
+            <MessageSquareText aria-hidden="true" className="size-4" />
+            Ask
+          </Button>
         </div>
-        <Button
-          className="gap-1.5"
-          size="sm"
-          variant="outline"
-          type="button"
-          onClick={() => void openChatPage()}>
-          <MessageSquareText aria-hidden="true" className="h-4 w-4" />
-          Ask
-        </Button>
+        <p
+          className={cn(
+            "m-0 flex items-center gap-1.5 text-[11px]",
+            backendOnline === false ? "text-destructive" : "text-muted-foreground"
+          )}>
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-1.5 rounded-full",
+              backendOnline === null && "bg-muted-foreground/40",
+              backendOnline === true && "bg-success",
+              backendOnline === false && "bg-destructive"
+            )}
+          />
+          {backendOnline === null
+            ? "Checking backend…"
+            : backendOnline
+              ? "Backend connected"
+              : "Backend offline"}
+        </p>
       </header>
 
-      <section aria-label="Capture actions" className="grid gap-2">
+      <section aria-label="Capture actions" className="grid gap-1.5">
         <Button
-          className="w-full gap-2"
+          className="w-full"
           type="button"
           onClick={handleCapturePage}
           disabled={isCapturing || isSaving}>
           {isCapturing ? (
-            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+            <Loader2 aria-hidden="true" className="size-4 animate-spin" />
           ) : (
-            <FileText aria-hidden="true" className="h-4 w-4" />
+            <FileText aria-hidden="true" className="size-4" />
           )}
-          {isCapturing ? "Capturing…" : "Capture Page"}
+          {isCapturing ? "Capturing…" : "Capture page"}
         </Button>
-        <p className="m-0 text-center text-[11px] text-muted-foreground">
-          Captures your highlighted text, or the whole page if nothing is selected.
+        <p className="m-0 text-[11px] leading-4 text-muted-foreground">
+          Takes your highlighted text, or the whole page if nothing is selected.
         </p>
       </section>
 
       {notice ? (
-        <p
-          role="status"
-          className="m-0 rounded-md bg-secondary px-3 py-2.5 text-[13px] leading-5 text-secondary-foreground">
+        <p role="status" className="m-0 rounded-md bg-accent px-3 py-2 text-[13px] leading-5 text-accent-foreground">
           {notice}
         </p>
       ) : null}
 
       {formError && !draft ? (
-        <p role="alert" className="m-0 rounded-md bg-destructive/10 px-3 py-2.5 text-[13px] leading-5 text-destructive">
+        <p role="alert" className="m-0 rounded-md bg-destructive/10 px-3 py-2 text-[13px] leading-5 text-destructive">
           {formError}
         </p>
       ) : null}
@@ -380,12 +363,12 @@ export function SidePanel() {
       {draft ? (
         <form
           aria-label="Review capture"
-          className="grid gap-4 rounded-lg border bg-card p-4 shadow-sm"
+          className="grid gap-3.5 rounded-lg border bg-card p-4"
           noValidate
           onSubmit={handleSave}>
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-baseline justify-between gap-2">
             <h2 className="m-0 text-sm font-semibold">Review capture</h2>
-            <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground">
+            <span className="text-[11px] text-muted-foreground">
               {draft.captureType === "selection" ? "Selection" : "Full page"}
             </span>
           </div>
@@ -407,7 +390,7 @@ export function SidePanel() {
             {({ id, invalid, describedBy }) => (
               <input
                 id={id}
-                className={inputClass}
+                className={cn(inputClass, "text-muted-foreground focus:text-foreground")}
                 value={draft.url}
                 inputMode="url"
                 aria-invalid={invalid}
@@ -422,13 +405,13 @@ export function SidePanel() {
             error={fieldErrors.excerpt}
             hint={
               draft.trimmedFrom
-                ? `Page text was trimmed from ${draft.trimmedFrom.toLocaleString()} to ${CAPTURE_LIMITS.excerptMax.toLocaleString()} characters.`
+                ? `Trimmed from ${draft.trimmedFrom.toLocaleString()} to ${CAPTURE_LIMITS.excerptMax.toLocaleString()} characters.`
                 : `${draft.excerpt.length.toLocaleString()} / ${CAPTURE_LIMITS.excerptMax.toLocaleString()} characters`
             }>
             {({ id, invalid, describedBy }) => (
               <textarea
                 id={id}
-                className={cn(inputClass, "min-h-[140px] resize-y leading-5")}
+                className={cn(inputClass, "min-h-[132px] resize-y leading-5")}
                 value={draft.excerpt}
                 aria-invalid={invalid}
                 aria-describedby={describedBy}
@@ -437,13 +420,13 @@ export function SidePanel() {
             )}
           </Field>
 
-          <Field label="Note" error={fieldErrors.note} hint="Why this matters, in your words.">
+          <Field label="Note" error={fieldErrors.note}>
             {({ id, invalid, describedBy }) => (
               <textarea
                 id={id}
-                className={cn(inputClass, "min-h-[64px] resize-y leading-5")}
+                className={cn(inputClass, "min-h-[60px] resize-y leading-5")}
                 value={draft.note}
-                placeholder="Optional"
+                placeholder="Why this matters (optional)"
                 aria-invalid={invalid}
                 aria-describedby={describedBy}
                 onChange={(event) => updateDraft({ note: event.target.value })}
@@ -451,13 +434,13 @@ export function SidePanel() {
             )}
           </Field>
 
-          <Field label="Tags" error={fieldErrors.tags} hint="Comma-separated, e.g. pricing, competitors">
+          <Field label="Tags" error={fieldErrors.tags} hint="Separate with commas">
             {({ id, invalid, describedBy }) => (
               <input
                 id={id}
                 className={inputClass}
                 value={draft.tagsInput}
-                placeholder="Optional"
+                placeholder="pricing, competitors"
                 aria-invalid={invalid}
                 aria-describedby={describedBy}
                 onChange={(event) => updateDraft({ tagsInput: event.target.value })}
@@ -466,15 +449,16 @@ export function SidePanel() {
           </Field>
 
           {formError ? (
-            <p role="alert" className="m-0 rounded-md bg-destructive/10 px-3 py-2 text-xs leading-5 text-destructive">
+            <p role="alert" className="m-0 text-xs leading-5 text-destructive">
               {formError}
             </p>
           ) : null}
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="flex justify-end gap-2 pt-1">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
+              size="sm"
               disabled={isSaving}
               onClick={() => {
                 setDraft(null)
@@ -483,38 +467,36 @@ export function SidePanel() {
               }}>
               Discard
             </Button>
-            <Button type="submit" className="gap-2" disabled={isSaving}>
-              {isSaving ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
+            <Button type="submit" size="sm" disabled={isSaving}>
+              {isSaving ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : null}
               {isSaving ? "Saving…" : "Save to workspace"}
             </Button>
           </div>
         </form>
       ) : null}
 
-      <section aria-labelledby="saved-heading" className="grid gap-3">
-        <div className="flex items-center justify-between gap-3">
+      <section aria-labelledby="saved-heading" className="grid gap-2">
+        <div className="flex items-baseline gap-2 px-0.5">
           <h2 id="saved-heading" className="m-0 text-sm font-semibold">
             Saved captures
           </h2>
-          <span className="min-w-6 rounded-full bg-secondary px-2 py-0.5 text-center text-xs font-bold text-secondary-foreground">
-            {savedCaptures.length}
-          </span>
+          <span className="text-sm tabular-nums text-muted-foreground">{savedCaptures.length}</span>
         </div>
 
         {savedCaptures.length > 0 ? (
-          <ol className="m-0 grid list-none gap-2.5 p-0">
+          <ol className="m-0 list-none divide-y overflow-hidden rounded-lg border bg-card p-0">
             {savedCaptures.map((capture) => (
-              <li key={capture.id} className="min-w-0 rounded-lg border bg-card p-3 shadow-sm">
+              <li key={capture.id} className="min-w-0 p-3.5">
                 <div className="flex items-baseline justify-between gap-3">
                   <a
-                    className="min-w-0 truncate text-[13px] font-semibold text-primary no-underline hover:underline"
+                    className="min-w-0 truncate text-[13px] font-medium text-foreground no-underline hover:text-primary"
                     href={capture.url}
                     target="_blank"
                     rel="noreferrer">
                     {capture.title || "Untitled page"}
                   </a>
                   <time
-                    className="shrink-0 text-[11px] text-muted-foreground"
+                    className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
                     dateTime={capture.savedAt}>
                     {new Date(capture.savedAt).toLocaleTimeString([], {
                       hour: "numeric",
@@ -522,26 +504,25 @@ export function SidePanel() {
                     })}
                   </time>
                 </div>
-                <p className="m-0 mt-2 line-clamp-4 whitespace-pre-wrap text-[13px] leading-5 text-foreground/85">
+                <p className="m-0 mt-0.5 truncate text-[11px] text-muted-foreground">
+                  {capture.siteName || hostnameOf(capture.url)}
+                </p>
+                <p className="m-0 mt-2 line-clamp-3 whitespace-pre-line text-[13px] leading-5 text-foreground/80">
                   {capture.text}
                 </p>
                 {capture.note ? (
-                  <p className="m-0 mt-2 border-l-2 border-primary/30 pl-2 text-xs italic leading-5 text-muted-foreground">
+                  <p className="m-0 mt-2 border-l-2 pl-2.5 text-xs leading-5 text-muted-foreground">
                     {capture.note}
                   </p>
                 ) : null}
                 {capture.tags?.length ? (
-                  <div className="mt-2 flex flex-wrap gap-1">
+                  <p className="m-0 mt-2 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground">
                     {capture.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
-                        {tag}
-                      </span>
+                      <span key={tag}>#{tag}</span>
                     ))}
-                  </div>
+                  </p>
                 ) : null}
-                <div className="mt-2.5 flex items-center justify-between gap-2 border-t pt-2">
+                <div className="mt-2.5 flex items-center justify-between gap-2">
                   <SyncBadge
                     capture={capture}
                     onRetry={() => {
@@ -555,15 +536,15 @@ export function SidePanel() {
                     aria-label={`Remove ${capture.title || "capture"}`}
                     className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                     onClick={() => void handleRemove(capture)}>
-                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    <Trash2 aria-hidden="true" className="size-3.5" />
                   </button>
                 </div>
               </li>
             ))}
           </ol>
         ) : (
-          <p className="m-0 rounded-lg border border-dashed p-4 text-center text-[13px] leading-5 text-muted-foreground">
-            Highlight text on a webpage and press Cmd/Ctrl + Shift + Y.
+          <p className="m-0 rounded-lg border border-dashed px-4 py-6 text-center text-[13px] leading-5 text-muted-foreground">
+            Highlight text on any page and press Ctrl/⌘ + Shift + Y.
           </p>
         )}
       </section>
