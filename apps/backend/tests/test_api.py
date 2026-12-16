@@ -211,3 +211,23 @@ def test_failed_captures_are_reindexed_on_restart(database, db, fake_openai):
         openai_transport=fake_openai.transport(),
     )) as second:
         wait_for(lambda: capture_status(second, capture["id"]) == "indexed")
+
+
+def test_failed_captures_are_retried_while_running(database, db, fake_openai):
+    from fastapi.testclient import TestClient
+
+    from apps.backend.api.main import create_app
+    from apps.backend.tests.conftest import _settings
+
+    fake_openai.fail_embeddings = True
+    app = create_app(
+        _settings(database, "test-key"),
+        openai_transport=fake_openai.transport(),
+        ingestion_retry_delay=0.1,
+        failed_sweep_interval=0.5,
+    )
+    with TestClient(app) as running:
+        capture = running.post("/captures", json=capture_body()).json()["capture"]
+        wait_for(lambda: capture_status(running, capture["id"]) == "failed", timeout=20)
+        fake_openai.fail_embeddings = False  # the outage ends; no restart
+        wait_for(lambda: capture_status(running, capture["id"]) == "indexed", timeout=20)

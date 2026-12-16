@@ -1,5 +1,6 @@
 import {
   CAPTURE_LIMITS,
+  clampUrl,
   parseTagInput,
   truncateText,
   validateCaptureDraft,
@@ -197,7 +198,7 @@ export function SidePanel() {
 
       setDraft({
         title: truncateText(captured.title || hostnameOf(captured.url), CAPTURE_LIMITS.titleMax),
-        url: captured.url,
+        url: clampUrl(captured.url),
         excerpt: truncateText(text, CAPTURE_LIMITS.excerptMax),
         note: "",
         tagsInput: "",

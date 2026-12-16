@@ -1,4 +1,10 @@
-import { CHAT_LIMITS, type CaptureRecord, type ChatSource, type ChatTurn } from "@synthesize/shared"
+import {
+  CHAT_LIMITS,
+  codePointLength,
+  type CaptureRecord,
+  type ChatSource,
+  type ChatTurn
+} from "@synthesize/shared"
 import {
   AlertCircle,
   ArrowRight,
@@ -336,9 +342,11 @@ function ThinkingMessage() {
 
 function EmptyState({
   workspace,
+  disabled,
   onAsk
 }: {
   workspace: Workspace
+  disabled: boolean
   onAsk: (question: string) => void
 }) {
   const hasCaptures = workspace.captures.length > 0
@@ -362,8 +370,9 @@ function EmptyState({
             <li key={question}>
               <button
                 type="button"
+                disabled={disabled}
                 onClick={() => onAsk(question)}
-                className="group flex w-full items-center justify-between gap-3 rounded-md border bg-card px-3.5 py-2.5 text-left text-[13px] text-foreground/85 transition-colors hover:border-input hover:text-foreground">
+                className="group flex w-full items-center justify-between gap-3 rounded-md border bg-card px-3.5 py-2.5 text-left text-[13px] text-foreground/85 transition-colors hover:border-input hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
                 {question}
                 <ArrowRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
               </button>
@@ -388,7 +397,7 @@ function Composer({
   onSend: () => void
   inputRef: React.RefObject<HTMLTextAreaElement | null>
 }) {
-  const length = value.trim().length
+  const length = codePointLength(value.trim())
   const tooLong = length > CHAT_LIMITS.questionMax
   const canSend = length > 0 && !tooLong && !disabled
 
@@ -577,7 +586,7 @@ function ChatPage() {
 
   async function ask(question: string, base: Conversation | null) {
     const trimmed = question.trim()
-    if (!trimmed || pending || trimmed.length > CHAT_LIMITS.questionMax) return
+    if (!trimmed || pending || codePointLength(trimmed) > CHAT_LIMITS.questionMax) return
 
     const now = new Date().toISOString()
     const userMessage: ChatMessage = { id: newId(), role: "user", content: trimmed, createdAt: now }
@@ -591,7 +600,9 @@ function ChatPage() {
     setPendingId(conversation.id)
     setHighlighted(null)
     setSelectedMessageId(null)
-    void upsertConversation(conversation).then(setConversations)
+    void upsertConversation(conversation)
+      .then(setConversations)
+      .catch((error) => console.error("Could not save the conversation", error))
 
     const history: ChatTurn[] = (base?.messages ?? [])
       .filter((message) => !message.error)
@@ -622,13 +633,18 @@ function ChatPage() {
       setPendingId(null)
     }
 
-    setConversations(
-      await updateConversation(conversation.id, (current) => ({
-        ...current,
-        updatedAt: reply.createdAt,
-        messages: [...current.messages, reply]
-      }))
+    const withReply = (current: Conversation): Conversation => ({
+      ...current,
+      updatedAt: reply.createdAt,
+      messages: [...current.messages, reply]
+    })
+    // Show the answer first; saving it is best effort.
+    setConversations((current) =>
+      current.map((item) => (item.id === conversation.id ? withReply(item) : item))
     )
+    await updateConversation(conversation.id, withReply)
+      .then(setConversations)
+      .catch((error) => console.error("Could not save the answer", error))
     inputRef.current?.focus()
   }
 
@@ -641,10 +657,14 @@ function ChatPage() {
   }
 
   async function deleteConversation(id: string) {
-    const next = await removeConversation(id)
-    setConversations(next)
-    if (id === activeId) {
-      setActiveId(next[0]?.id ?? null)
+    try {
+      const next = await removeConversation(id)
+      setConversations(next)
+      if (id === activeId) {
+        setActiveId(next[0]?.id ?? null)
+      }
+    } catch (error) {
+      console.error("Could not delete the conversation", error)
     }
   }
 
@@ -707,7 +727,11 @@ function ChatPage() {
         <section className="scroll-thin min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[720px] space-y-8 px-5 py-8">
             {messages.length === 0 && !pendingHere ? (
-              <EmptyState workspace={workspace} onAsk={(question) => void ask(question, null)} />
+              <EmptyState
+                workspace={workspace}
+                disabled={pending}
+                onAsk={(question) => void ask(question, null)}
+              />
             ) : null}
             {messages.map((message) =>
               message.role === "user" ? (
@@ -739,7 +763,9 @@ function ChatPage() {
                           ? { ...item, feedback: item.feedback === feedback ? undefined : feedback }
                           : item
                       )
-                    })).then(setConversations)
+                    }))
+                      .then(setConversations)
+                      .catch((error) => console.error("Could not save feedback", error))
                   }
                 />
               )

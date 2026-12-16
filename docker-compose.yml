@@ -41,6 +41,10 @@ services:
       dockerfile: apps/backend/Dockerfile
     container_name: synthesize-backend
     restart: unless-stopped
+    # Lets the backend reach servers on your machine (e.g. the fake OpenAI server)
+    # at host.docker.internal, also on Linux Docker Engine.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy

@@ -7,6 +7,7 @@ Run from the repo root:  uvicorn apps.backend.api.main:app --reload --port 8000
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -64,10 +65,13 @@ def create_app(
     settings: Optional[Settings] = None,
     openai_transport: Optional[httpx.AsyncBaseTransport] = None,
     ingestion_retry_delay: float = 5.0,
+    failed_sweep_interval: float = 600.0,
 ) -> FastAPI:
     """
     openai_transport: replaces the network for OpenAI calls (tests).
     ingestion_retry_delay: seconds between retries of failed chunks.
+    failed_sweep_interval: seconds between re-queues of captures whose indexing
+        failed (e.g. during an OpenAI outage).
     """
     settings = settings or Settings.from_env()
 
@@ -87,6 +91,7 @@ def create_app(
         app.state.embedder = None
         app.state.chat = None
         app.state.ingestion = None
+        app.state.sweep = None
 
         if settings.openai_api_key:
             embedder = OpenAIEmbedder(
@@ -121,17 +126,27 @@ def create_app(
                 transport=openai_transport,
             )
 
-            # Captures saved while the key was missing, mid-ingestion at shutdown, or
-            # that failed (e.g. during an OpenAI outage) get another attempt.
-            try:
-                async with pool.connection() as conn:
-                    retry = await repository.claim_unindexed_captures(conn)
-                for capture in retry:
-                    ingestion.enqueue_package(capture_package(capture))
-                if retry:
-                    logger.info("Re-queued %d unindexed captures", len(retry))
-            except Exception:
-                logger.exception("Could not re-queue pending captures")
+            async def requeue(statuses: tuple[str, ...]) -> None:
+                try:
+                    async with pool.connection() as conn:
+                        retry = await repository.claim_unindexed_captures(conn, statuses)
+                    for capture in retry:
+                        ingestion.enqueue_package(capture_package(capture))
+                    if retry:
+                        logger.info("Re-queued %d unindexed captures", len(retry))
+                except Exception:
+                    logger.exception("Could not re-queue unindexed captures")
+
+            async def sweep_failed() -> None:
+                while True:
+                    await asyncio.sleep(failed_sweep_interval)
+                    await requeue(("failed",))
+
+            # At startup also pick up captures saved while the key was missing or
+            # still pending at shutdown; while running, only failed ones (pending
+            # ones are already in the queue).
+            await requeue(("pending", "failed"))
+            app.state.sweep = asyncio.create_task(sweep_failed(), name="failed-capture-sweep")
         else:
             logger.warning(
                 "OPENAI_API_KEY is not set: captures are stored but not indexed, "
@@ -141,6 +156,8 @@ def create_app(
         try:
             yield
         finally:
+            if app.state.sweep:
+                app.state.sweep.cancel()
             if app.state.ingestion:
                 await app.state.ingestion.stop()
             await pool.close()

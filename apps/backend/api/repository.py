@@ -53,19 +53,21 @@ async def list_captures(
 
 
 async def claim_unindexed_captures(
-    conn: AsyncConnection, limit: int = 500
+    conn: AsyncConnection,
+    statuses: tuple[str, ...] = ("pending", "failed"),
+    limit: int = 500,
 ) -> list[dict[str, Any]]:
-    """Pending and failed captures, reset to pending so they can be indexed again."""
+    """Captures in `statuses`, reset to pending so they can be indexed again."""
     cur = await conn.execute(
         f"""
         UPDATE captures SET status = 'pending', status_detail = NULL
         WHERE id IN (
-            SELECT id FROM captures WHERE status IN ('pending', 'failed')
+            SELECT id FROM captures WHERE status = ANY(%s)
             ORDER BY created_at LIMIT %s
         )
         RETURNING {CAPTURE_COLUMNS}
         """,
-        (limit,),
+        (list(statuses), limit),
     )
     return await cur.fetchall()
 

@@ -1,5 +1,6 @@
 import {
   CAPTURE_LIMITS,
+  clampUrl,
   truncateText,
   validateCaptureDraft,
   type CaptureDraft
@@ -10,6 +11,7 @@ import { withLockIfAvailable } from "./locks"
 import {
   readCaptureStorage,
   updateSavedCapture,
+  wasRemovedByUser,
   type SavedCapture,
   type SyncStatus
 } from "./captureStorage"
@@ -27,7 +29,7 @@ export function draftFromSavedCapture(capture: SavedCapture): CaptureDraft {
   // limits instead of letting validation fail on every retry.
   return {
     title: truncateText(capture.title.trim() || hostnameOf(capture.url), CAPTURE_LIMITS.titleMax),
-    url: capture.url,
+    url: clampUrl(capture.url),
     excerpt: truncateText(capture.text, CAPTURE_LIMITS.excerptMax),
     note: capture.note,
     tags: capture.tags,
@@ -81,8 +83,9 @@ async function syncLocked(captureId: string): Promise<SavedCapture | null> {
       remoteId: record.id
     })
 
-    if (!synced) {
-      // Removed locally while the request was in flight: remove it remotely too.
+    if (!synced && (await wasRemovedByUser(captureId))) {
+      // Removed by the user while the request was in flight: remove it remotely
+      // too. (A capture that only fell off the local size cap stays remote.)
       await deleteCapture(record.id).catch(() => undefined)
     }
 

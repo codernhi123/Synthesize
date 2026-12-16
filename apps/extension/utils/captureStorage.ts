@@ -12,6 +12,10 @@ export const CAPTURE_STORAGE_KEYS = {
   captureError: "captureError"
 } as const
 
+/** Ids the user removed or reverted, so a sync in flight knows to undo itself. */
+const REMOVED_IDS_KEY = "removedCaptureIds"
+const MAX_REMOVED_IDS = 200
+
 export type CaptureSource = {
   id: string
   title: string
@@ -144,10 +148,25 @@ export function updateSavedCapture(
   })
 }
 
+async function rememberRemoval(captureId: string) {
+  const values = await chrome.storage.local.get(REMOVED_IDS_KEY)
+  const ids = (values[REMOVED_IDS_KEY] as string[]) ?? []
+  await chrome.storage.local.set({
+    [REMOVED_IDS_KEY]: [captureId, ...ids.filter((id) => id !== captureId)].slice(0, MAX_REMOVED_IDS)
+  })
+}
+
+/** True if the user removed or reverted this capture (not merely evicted by the size cap). */
+export async function wasRemovedByUser(captureId: string): Promise<boolean> {
+  const values = await chrome.storage.local.get(REMOVED_IDS_KEY)
+  return ((values[REMOVED_IDS_KEY] as string[]) ?? []).includes(captureId)
+}
+
 /** Removes a capture and returns it as it was at that moment (or null). */
 export function removeSavedCapture(captureId: string): Promise<SavedCapture | null> {
   return withSavedCapturesLock(async () => {
     const { savedCaptures } = await readCaptureStorage()
+    await rememberRemoval(captureId)
     await writeSavedCaptures(
       savedCaptures.filter((capture) => capture.id !== captureId)
     )
@@ -155,12 +174,14 @@ export function removeSavedCapture(captureId: string): Promise<SavedCapture | nu
   })
 }
 
-export function revertCapture(captureId: string): Promise<void> {
+/** Discards a capture; returns the saved copy if it had already been saved. */
+export function revertCapture(captureId: string): Promise<SavedCapture | null> {
   return withSavedCapturesLock(() => revertCaptureUnlocked(captureId))
 }
 
-async function revertCaptureUnlocked(captureId: string): Promise<void> {
+async function revertCaptureUnlocked(captureId: string): Promise<SavedCapture | null> {
   const state = await readCaptureStorage()
+  await rememberRemoval(captureId)
   const savedCaptures = state.savedCaptures.filter(
     (capture) => capture.id !== captureId
   )
@@ -178,4 +199,6 @@ async function revertCaptureUnlocked(captureId: string): Promise<void> {
   }
 
   await chrome.action.setBadgeText({ text: "" })
+
+  return state.savedCaptures.find((capture) => capture.id === captureId) ?? null
 }

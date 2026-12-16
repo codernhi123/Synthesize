@@ -139,6 +139,28 @@ export function truncateText(text: string, max: number): string {
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
 }
 
+/** Shortens an over-long URL by dropping its fragment, then its query string. */
+export function clampUrl(url: string, max: number = CAPTURE_LIMITS.urlMax): string {
+  if (url.length <= max) {
+    return url
+  }
+  try {
+    const parsed = new URL(url)
+    parsed.hash = ""
+    if (parsed.href.length <= max) return parsed.href
+    parsed.search = ""
+    if (parsed.href.length <= max) return parsed.href
+    return parsed.href.slice(0, max)
+  } catch {
+    return url
+  }
+}
+
+/** Length in Unicode code points, which is how the Python backend counts. */
+export function codePointLength(text: string): number {
+  return Array.from(text).length
+}
+
 export function isHttpUrl(value: string): boolean {
   try {
     const url = new URL(value)
