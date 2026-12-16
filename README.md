@@ -1,55 +1,96 @@
-# Synthesize
+<p align="center">
+  <img src="docs/images/logo.svg" width="52" height="52" alt="">
+</p>
 
-Collaborative browser extension that helps research teams collect, organize, and query web knowledge together.
+<h1 align="center">Synthesize</h1>
 
-Highlight text on any page, press **Ctrl+Shift+Y** (⌘+Shift+Y on Mac), and it is saved to your team workspace. Then ask questions in the chat page and get answers that cite the pages you captured.
+<p align="center">
+  A research workspace in your browser.<br>
+  Capture what matters on any page, then ask questions across everything your team saved
+  and get answers that cite their sources.
+</p>
 
-## Project Structure
+<br>
 
-- `apps/extension`: Plasmo, React, and TypeScript Chrome extension: quick capture, side panel capture form, and the research chat page.
-- `apps/backend`: Python FastAPI backend with PostgreSQL + pgvector. Stores captures, embeds them (RAG ingestion pipeline), and answers questions with citations.
-- `apps/web`: React and TypeScript dashboard placeholder for a future web workspace.
-- `packages/shared`: Shared TypeScript types, limits, and validation used by the extension (mirrored in `apps/backend/api/schemas.py`).
-- `docs`: Architecture and MVP planning notes.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.png">
+  <img src="docs/images/chat-light.png" alt="The Synthesize chat page: an answer with numbered citations next to the list of cited sources">
+</picture>
 
-## Prerequisites
+## How it works
 
-- Node 22 and pnpm 9.15 (`npm install -g pnpm@9.15.0`)
-- Docker, for PostgreSQL and the backend
-- An OpenAI API key (embeddings + chat). For offline development, see [Without an OpenAI key](#without-an-openai-key).
-- Chrome or another Chromium-based browser (version 127+)
+1. **Capture.** Highlight text and press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Y</kbd> (<kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>Y</kbd> on Mac). You get 1.5 seconds to undo, then it is saved. For more control, open the side panel to edit the title, excerpt, note and tags before saving.
+2. **Index.** The backend stores each capture, splits it into chunks and embeds them in PostgreSQL with pgvector.
+3. **Ask.** The chat page answers only from your workspace and numbers every claim, so you can open the page it came from.
 
-## Setup
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/sidepanel-dark.png">
+    <img src="docs/images/sidepanel-light.png" width="300" align="top" alt="The side panel reviewing a capture before it is saved">
+  </picture>
+  &nbsp;&nbsp;
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/popup-dark.png">
+    <img src="docs/images/popup-light.png" width="300" align="top" alt="The quick capture popup after a capture was saved and synced">
+  </picture>
+</p>
+
+## Quick start
+
+You need Docker, Node 22 with pnpm 9.15, Chrome 127 or newer, and an OpenAI API key.
+
+**1. Configure.** Copy the example environment file, then set `POSTGRES_PASSWORD` and `OPENAI_API_KEY` in `.env`.
+
+```bash
+cp .env.example .env
+```
+
+**2. Start the backend.** This runs PostgreSQL (applying the migrations) and the API on `http://localhost:8000`.
+
+```bash
+docker compose up --build
+```
+
+**3. Load the extension.**
 
 ```bash
 pnpm install
 ```
 
 ```bash
-cp .env.example .env
+pnpm dev:extension
 ```
 
-Fill in `POSTGRES_PASSWORD` and `OPENAI_API_KEY` in `.env`.
+Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select `apps/extension/build/chrome-mv3-dev`.
 
-## Run The Backend
+Highlight something on a page and press the shortcut. Open the side panel from the popup, or click **Ask** to open the chat.
 
-Starts PostgreSQL (with migrations), the backend on `http://localhost:8000`, and the web placeholder:
+## Development
 
-```bash
-docker compose up --build
-```
+### Project layout
 
-Health check: `http://localhost:8000/health`
+| Path | What it is |
+| --- | --- |
+| `apps/extension` | Chrome extension (Plasmo, React, Tailwind): quick capture, side panel, chat page |
+| `apps/backend` | FastAPI service: captures, ingestion pipeline, retrieval and cited answers |
+| `apps/web` | Placeholder for a web dashboard |
+| `packages/shared` | Types, limits and validation shared by the extension and mirrored by the backend |
+| `docs` | [Architecture](docs/ARCHITECTURE.md) and [MVP tasks](docs/MVP_TASKS.md) |
 
-Migrations in `apps/backend/db/migrations` only run when the database volume is first created. After pulling new migrations, either apply them by hand or reset the volume (this deletes local data):
+### Configuration
 
-```bash
-docker compose down -v
-```
+| Variable | Used by | Default |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | backend | required for indexing and chat |
+| `OPENAI_CHAT_MODEL` | backend | `gpt-5-mini` |
+| `OPENAI_EMBEDDING_MODEL` | backend | `text-embedding-3-small` (must return 1536 dimensions) |
+| `OPENAI_BASE_URL` | backend | `https://api.openai.com/v1` |
+| `DB_HOST` `DB_PORT` `DB_NAME` `DB_USER` `DB_PASSWORD` | backend | falls back to `POSTGRES_*` |
+| `PLASMO_PUBLIC_API_URL` | extension, in `apps/extension/.env` | `http://localhost:8000` |
 
-### Run the backend without Docker
+### Running the backend without Docker
 
-With PostgreSQL + pgvector already running and migrated, from the repo root:
+With PostgreSQL and pgvector running and the migrations in `apps/backend/db/migrations` applied:
 
 ```bash
 pip install -r apps/backend/requirements.txt
@@ -59,11 +100,15 @@ pip install -r apps/backend/requirements.txt
 pnpm dev:backend
 ```
 
-It reads `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (falling back to `POSTGRES_*`) and `OPENAI_API_KEY` from the environment.
+Migrations run automatically only when the Docker database volume is first created. After pulling a new migration, apply it by hand or reset the volume, which deletes local data:
 
-### Without an OpenAI key
+```bash
+docker compose down -v
+```
 
-A deterministic fake of the two OpenAI endpoints lets the whole stack run offline:
+### Working without an OpenAI key
+
+A deterministic stand-in for the OpenAI endpoints lets the whole stack run offline:
 
 ```bash
 python -m apps.backend.tests.fake_openai --port 8787
@@ -71,70 +116,39 @@ python -m apps.backend.tests.fake_openai --port 8787
 
 Then start the backend with `OPENAI_API_KEY=fake` and `OPENAI_BASE_URL=http://127.0.0.1:8787/v1`.
 
-## Run The Extension
+### API
 
-```bash
-pnpm dev:extension
-```
-
-1. Open `chrome://extensions`.
-2. Turn on Developer mode.
-3. Click Load unpacked.
-4. Select `apps/extension/build/chrome-mv3-dev`.
-
-The extension talks to `http://localhost:8000` by default. To change it, copy `apps/extension/.env.example` to `apps/extension/.env` and set `PLASMO_PUBLIC_API_URL`.
-
-### Using it
-
-- **Quick capture:** highlight text, press Ctrl/⌘+Shift+Y. A popup shows the capture with a 1.5 second undo, then it is saved and synced to the workspace. If the backend is down it is kept locally and synced later.
-- **Side panel:** open it from the popup. *Capture Page* grabs your selection (or the whole page), lets you edit the title, URL, excerpt, note and tags, validates them, and saves to the workspace. Saved captures show their sync status, with retry and remove.
-- **Chat:** click *Ask* in the popup or side panel. Questions are answered only from workspace captures, with numbered citations that link to the source pages. Conversations are stored in the browser.
-
-## API
-
-| Method | Path | Purpose |
+| Method | Path | |
 | --- | --- | --- |
-| GET | `/health` | Service and database status |
-| POST | `/captures` | Create a capture (validated; queued for embedding) |
-| GET | `/captures?workspaceId=&limit=` | List captures, newest first |
-| GET | `/captures/{id}` | One capture, including indexing `status` |
-| DELETE | `/captures/{id}` | Delete a capture and its embeddings |
-| POST | `/chat` | Answer a question from the workspace, with `[n]` citations |
+| `GET` | `/health` | Service and database status |
+| `POST` | `/captures` | Validate and store a capture, then queue it for indexing |
+| `GET` | `/captures` | List captures, newest first (`workspaceId`, `limit`) |
+| `GET` | `/captures/{id}` | One capture, with its indexing `status` |
+| `DELETE` | `/captures/{id}` | Delete a capture and its embeddings |
+| `POST` | `/chat` | Answer a question from the workspace, citing sources as `[n]` |
 
-Errors are `{"error": {"code", "message", "fields"?}}`. Request and response shapes are in `packages/shared/src/index.ts`. Until auth exists, everything uses the seeded default workspace `00000000-0000-0000-0000-000000000001`.
+Errors look like `{"error": {"code", "message", "fields"}}`. Shapes are defined in [`packages/shared/src/index.ts`](packages/shared/src/index.ts). Until there is authentication, everything uses the seeded default workspace.
 
-## Tests
-
-Shared validation:
+### Tests
 
 ```bash
 pnpm --filter @synthesize/shared test
 ```
 
-Backend unit and integration tests. The integration tests need PostgreSQL with pgvector; they create and drop a `synthesize_test` database and are skipped if no server is reachable:
+The backend tests need PostgreSQL with pgvector. They create and drop a `synthesize_test` database, and are skipped when no server is reachable.
 
 ```bash
-TEST_DB_HOST=localhost TEST_DB_USER=postgres TEST_DB_PASSWORD=... pnpm test:backend
+TEST_DB_HOST=localhost TEST_DB_USER=postgres TEST_DB_PASSWORD=postgres pnpm test:backend
 ```
 
-Extension end-to-end tests (Playwright, builds first):
-
-```bash
-pnpm --filter @synthesize/extension test:e2e
-```
-
-`full-stack.spec.ts` drives capture → sync → chat against a live backend. Run the backend (with the fake OpenAI server for stable answers) on `http://localhost:8000`, then:
+The extension's Playwright tests build it first. The full-stack test also needs the backend running on `http://localhost:8000`, ideally with the fake OpenAI server:
 
 ```bash
 SYNTHESIZE_E2E_BACKEND=http://localhost:8000 pnpm --filter @synthesize/extension test:e2e
 ```
 
-Set `CHROMIUM_PATH` if Playwright's bundled Chromium is not installed.
-
-## Useful Commands
+Set `CHROMIUM_PATH` if Playwright's own Chromium is not installed. To refresh the screenshots in this README:
 
 ```bash
-pnpm typecheck
-pnpm build
-pnpm dev:web
+UPDATE_README_SCREENSHOTS=1 pnpm --filter @synthesize/extension test:e2e readme
 ```
