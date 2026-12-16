@@ -1,10 +1,12 @@
 import {
   CAPTURE_LIMITS,
+  truncateText,
   validateCaptureDraft,
   type CaptureDraft
 } from "@synthesize/shared"
 
-import { createCapture, errorMessage } from "./api"
+import { createCapture, deleteCapture, errorMessage } from "./api"
+import { withLockIfAvailable } from "./locks"
 import {
   readCaptureStorage,
   updateSavedCapture,
@@ -21,10 +23,12 @@ export function hostnameOf(url: string): string {
 }
 
 export function draftFromSavedCapture(capture: SavedCapture): CaptureDraft {
+  // Quick captures cannot be edited, so clamp what the page gave us to the
+  // limits instead of letting validation fail on every retry.
   return {
-    title: capture.title || hostnameOf(capture.url),
+    title: truncateText(capture.title.trim() || hostnameOf(capture.url), CAPTURE_LIMITS.titleMax),
     url: capture.url,
-    excerpt: capture.text.slice(0, CAPTURE_LIMITS.excerptMax),
+    excerpt: truncateText(capture.text, CAPTURE_LIMITS.excerptMax),
     note: capture.note,
     tags: capture.tags,
     siteName: capture.siteName,
@@ -33,17 +37,17 @@ export function draftFromSavedCapture(capture: SavedCapture): CaptureDraft {
   }
 }
 
-// Guards double-submits within one extension context (popup, panel or worker).
-const inFlight = new Set<string>()
+/**
+ * Sends a locally saved capture to the backend and records the outcome on it.
+ * A per-capture Web Lock means only one extension context syncs a capture at a
+ * time; another caller gets null right away. A lock held by a context that died
+ * is released automatically, so a capture stuck in "syncing" can be picked up.
+ */
+export function syncSavedCapture(captureId: string): Promise<SavedCapture | null> {
+  return withLockIfAvailable(`synthesize:sync:${captureId}`, () => syncLocked(captureId))
+}
 
-/** Sends a locally saved capture to the backend and records the outcome on it. */
-export async function syncSavedCapture(
-  captureId: string
-): Promise<SavedCapture | null> {
-  if (inFlight.has(captureId)) {
-    return null
-  }
-
+async function syncLocked(captureId: string): Promise<SavedCapture | null> {
   const { savedCaptures } = await readCaptureStorage()
   const capture = savedCaptures.find((item) => item.id === captureId)
 
@@ -60,26 +64,34 @@ export async function syncSavedCapture(
     })
   }
 
-  inFlight.add(captureId)
+  const marked = await updateSavedCapture(captureId, {
+    syncStatus: "syncing",
+    syncError: undefined
+  })
+
+  if (!marked) {
+    return null // removed or reverted in the meantime
+  }
 
   try {
-    await updateSavedCapture(captureId, {
-      syncStatus: "syncing",
-      syncError: undefined
-    })
     const record = await createCapture(validation.value)
-    return await updateSavedCapture(captureId, {
+    const synced = await updateSavedCapture(captureId, {
       syncStatus: "synced",
       syncError: undefined,
       remoteId: record.id
     })
+
+    if (!synced) {
+      // Removed locally while the request was in flight: remove it remotely too.
+      await deleteCapture(record.id).catch(() => undefined)
+    }
+
+    return synced
   } catch (error) {
-    return await updateSavedCapture(captureId, {
+    return updateSavedCapture(captureId, {
       syncStatus: "failed",
       syncError: errorMessage(error, "The capture could not be synced.")
     })
-  } finally {
-    inFlight.delete(captureId)
   }
 }
 

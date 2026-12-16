@@ -15,7 +15,9 @@ export const CAPTURE_LIMITS = {
   excerptMax: 50_000,
   noteMax: 5_000,
   tagsMax: 20,
-  tagMax: 40
+  tagMax: 40,
+  /** Read from page metadata, so it is trimmed to fit rather than rejected. */
+  siteNameMax: 300
 } as const
 
 // ── Captures ────────────────────────────────
@@ -128,6 +130,15 @@ export function parseTagInput(input: string): string[] {
     .filter(Boolean)
 }
 
+/** Cuts text to at most `max` UTF-16 units without splitting a surrogate pair. */
+export function truncateText(text: string, max: number): string {
+  if (text.length <= max) {
+    return text
+  }
+  const cut = text.slice(0, max)
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+}
+
 export function isHttpUrl(value: string): boolean {
   try {
     const url = new URL(value)
@@ -204,7 +215,9 @@ export function validateCaptureDraft(draft: CaptureDraft): CaptureValidationResu
       excerpt,
       note: note || undefined,
       tags: normalizeTags(rawTags),
-      siteName: draft.siteName?.trim() || undefined
+      siteName:
+        truncateText(draft.siteName?.trim() ?? "", CAPTURE_LIMITS.siteNameMax).trim() ||
+        undefined
     }
   }
 }

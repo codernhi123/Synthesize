@@ -8,13 +8,18 @@ import { launchExtension, openPopupPage, serveArticle } from "./helpers"
 
 /**
  * Needs the real backend (with a database) at SYNTHESIZE_E2E_BACKEND, the URL the
- * extension was built against (default http://localhost:8000). Use the fake OpenAI
- * server for deterministic answers; see README "End-to-end tests".
+ * extension was built against (default http://localhost:8000). Use a throwaway
+ * database and the fake OpenAI server for deterministic answers; see README "Tests".
+ * Only captures on TEST_ORIGIN are created and deleted.
  */
 const BACKEND = process.env.SYNTHESIZE_E2E_BACKEND
 const SCREENSHOT_DIR = process.env.SCREENSHOT_DIR
 
 test.skip(!BACKEND, "Set SYNTHESIZE_E2E_BACKEND to run against a live backend")
+
+const TEST_ORIGIN = "https://synthesize.test/"
+
+type StoredCapture = { id: string; url: string; title: string; status: string; tags: string[]; siteName: string }
 
 const TRUST_TEXT =
   "Teams trust AI search answers when every claim links back to a visible source."
@@ -28,10 +33,16 @@ async function screenshot(page: Page, name: string) {
 test("captures sync to the backend and the chat answers with citations", async () => {
   test.setTimeout(90_000)
   const api = await request.newContext({ baseURL: BACKEND })
-  const { captures } = await (await api.get("/captures?limit=500")).json()
-  for (const capture of captures) {
-    await api.delete(`/captures/${capture.id}`)
+  const testCaptures = async (): Promise<StoredCapture[]> =>
+    ((await (await api.get("/captures?limit=500")).json()).captures as StoredCapture[]).filter(
+      (capture) => capture.url.startsWith(TEST_ORIGIN)
+    )
+  const removeTestCaptures = async () => {
+    for (const capture of await testCaptures()) {
+      await api.delete(`/captures/${capture.id}`)
+    }
   }
+  await removeTestCaptures()
 
   const { context, serviceWorker, extensionId, close } = await launchExtension()
 
@@ -100,23 +111,23 @@ test("captures sync to the backend and the chat answers with citations", async (
 
     // Backend has both captures, tags normalized, and indexes them.
     await expect
-      .poll(async () => {
-        const body = await (await api.get("/captures")).json()
-        return body.captures.map((c: { status: string }) => c.status).sort()
-      }, { timeout: 20_000 })
+      .poll(async () => (await testCaptures()).map((c) => c.status).sort(), { timeout: 20_000 })
       .toEqual(["indexed", "indexed"])
-    const stored = (await (await api.get("/captures")).json()).captures
-    expect(stored.find((c: { title: string }) => c.title === "Pricing page teardown").tags)
-      .toEqual(["pricing", "market"])
-    expect(stored.find((c: { title: string }) => c.title === "Why teams trust AI search").siteName)
-      .toBe("Research Weekly")
+    const stored = await testCaptures()
+    expect(stored.find((c) => c.title === "Pricing page teardown")?.tags).toEqual(["pricing", "market"])
+    expect(stored.find((c) => c.title === "Why teams trust AI search")?.siteName).toBe("Research Weekly")
 
     // 3. Chat: answer cites the trust capture; sources panel links to it.
     const chat = await context.newPage()
     await chat.setViewportSize({ width: 1440, height: 900 })
     await chat.goto(`chrome-extension://${extensionId}/tabs/chat.html`)
     await expect(chat.getByRole("heading", { name: "Ask across your captures" })).toBeVisible()
-    await expect(chat.getByText("2 captures")).toBeVisible()
+    await expect(chat.getByText(/^\d+ captures$/)).toBeVisible()
+
+    // A second chat tab sees conversations from the first without reloading.
+    const otherTab = await context.newPage()
+    await otherTab.goto(`chrome-extension://${extensionId}/tabs/chat.html`)
+    await chat.bringToFront()
 
     const composer = chat.getByLabel("Message Synthesize")
     await composer.fill("Why do teams trust AI search answers?")
@@ -124,6 +135,9 @@ test("captures sync to the backend and the chat answers with citations", async (
 
     const answer = chat.getByRole("article", { name: "Synthesize answer" })
     await expect(answer).toContainText("visible source")
+    await expect(
+      otherTab.getByRole("navigation", { name: "Conversations" }).getByText("Why do teams trust AI search answers?")
+    ).toBeVisible()
     const citation = answer.getByRole("button", { name: /^Source 1: Why teams trust AI search/ })
     await expect(citation).toBeVisible()
     await citation.click()
@@ -150,11 +164,10 @@ test("captures sync to the backend and the chat answers with citations", async (
     // 4. Removing a capture in the side panel deletes it from the workspace.
     await sidePanel.getByRole("button", { name: "Remove Pricing page teardown" }).click()
     await expect(sidePanel.getByText("In workspace")).toHaveCount(1)
-    await expect
-      .poll(async () => (await (await api.get("/captures")).json()).captures.length)
-      .toBe(1)
+    await expect.poll(async () => (await testCaptures()).length).toBe(1)
   } finally {
     await close()
+    await removeTestCaptures()
     await api.dispose()
   }
 })

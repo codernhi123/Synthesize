@@ -6,6 +6,7 @@ import {
   normalizeTags,
   parseTagInput,
   splitCitations,
+  truncateText,
   validateCaptureDraft,
   type CaptureDraft
 } from "../src/index.ts"
@@ -81,4 +82,18 @@ test("splitCitations separates [n] markers from text", () => {
     { type: "text", text: ". Done" }
   ])
   assert.deepEqual(splitCitations("No sources"), [{ type: "text", text: "No sources" }])
+})
+
+test("truncateText never splits a surrogate pair", () => {
+  assert.equal(truncateText("abc", 5), "abc")
+  assert.equal(truncateText("abcdef", 3), "abc")
+  assert.equal(truncateText("ab😀cd", 3), "ab")
+  assert.equal(truncateText("ab😀cd", 4), "ab😀")
+})
+
+test("site names from page metadata are trimmed to the limit, not rejected", () => {
+  const result = validateCaptureDraft({ ...baseDraft, siteName: "x".repeat(400) })
+  assert.equal(result.ok, true)
+  if (!result.ok) return
+  assert.equal(result.value.siteName?.length, CAPTURE_LIMITS.siteNameMax)
 })

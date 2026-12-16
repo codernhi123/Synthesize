@@ -1,5 +1,7 @@
 import type { CaptureType } from "@synthesize/shared"
 
+import { withLock } from "./locks"
+
 export const AUTO_SAVE_DELAY_MS = 1500
 export const MAX_SAVED_CAPTURES = 100
 
@@ -65,15 +67,23 @@ export async function readCaptureStorage(): Promise<CaptureStorageState> {
   }
 }
 
+/**
+ * The service worker, side panel and popup all rewrite the savedCaptures array.
+ * A Web Lock (shared by every extension context) serializes those
+ * read-modify-write cycles so one cannot overwrite another's change.
+ */
+function withSavedCapturesLock<T>(update: () => Promise<T>): Promise<T> {
+  return withLock("synthesize:savedCaptures", update)
+}
+
 async function writeSavedCaptures(savedCaptures: SavedCapture[]) {
   await chrome.storage.local.set({
     [CAPTURE_STORAGE_KEYS.savedCaptures]: savedCaptures.slice(0, MAX_SAVED_CAPTURES)
   })
 }
 
-export async function commitPendingCapture(
-  captureId: string
-): Promise<SavedCapture | null> {
+export function commitPendingCapture(captureId: string): Promise<SavedCapture | null> {
+  return withSavedCapturesLock(async () => {
   const state = await readCaptureStorage()
 
   if (state.pendingCapture?.id !== captureId) {
@@ -95,47 +105,61 @@ export async function commitPendingCapture(
   await chrome.storage.local.remove(CAPTURE_STORAGE_KEYS.pendingCapture)
 
   return savedCapture
+  })
 }
 
 /** Adds a capture that was reviewed in the side panel (already synced or not). */
-export async function addSavedCapture(capture: SavedCapture): Promise<void> {
-  const { savedCaptures } = await readCaptureStorage()
-  await writeSavedCaptures([
-    capture,
-    ...savedCaptures.filter((item) => item.id !== capture.id)
-  ])
+export function addSavedCapture(capture: SavedCapture): Promise<void> {
+  return withSavedCapturesLock(async () => {
+    const { savedCaptures } = await readCaptureStorage()
+    await writeSavedCaptures([
+      capture,
+      ...savedCaptures.filter((item) => item.id !== capture.id)
+    ])
+  })
 }
 
-export async function updateSavedCapture(
+/** Returns the updated capture, or null if it no longer exists. */
+export function updateSavedCapture(
   captureId: string,
   patch: Partial<SavedCapture>
 ): Promise<SavedCapture | null> {
-  const { savedCaptures } = await readCaptureStorage()
-  let updated: SavedCapture | null = null
+  return withSavedCapturesLock(async () => {
+    const { savedCaptures } = await readCaptureStorage()
+    let updated: SavedCapture | null = null
 
-  const next = savedCaptures.map((capture) => {
-    if (capture.id !== captureId) {
-      return capture
+    const next = savedCaptures.map((capture) => {
+      if (capture.id !== captureId) {
+        return capture
+      }
+      updated = { ...capture, ...patch }
+      return updated
+    })
+
+    if (updated) {
+      await writeSavedCaptures(next)
     }
-    updated = { ...capture, ...patch }
+
     return updated
   })
-
-  if (updated) {
-    await writeSavedCaptures(next)
-  }
-
-  return updated
 }
 
-export async function removeSavedCapture(captureId: string): Promise<void> {
-  const { savedCaptures } = await readCaptureStorage()
-  await writeSavedCaptures(
-    savedCaptures.filter((capture) => capture.id !== captureId)
-  )
+/** Removes a capture and returns it as it was at that moment (or null). */
+export function removeSavedCapture(captureId: string): Promise<SavedCapture | null> {
+  return withSavedCapturesLock(async () => {
+    const { savedCaptures } = await readCaptureStorage()
+    await writeSavedCaptures(
+      savedCaptures.filter((capture) => capture.id !== captureId)
+    )
+    return savedCaptures.find((capture) => capture.id === captureId) ?? null
+  })
 }
 
-export async function revertCapture(captureId: string): Promise<void> {
+export function revertCapture(captureId: string): Promise<void> {
+  return withSavedCapturesLock(() => revertCaptureUnlocked(captureId))
+}
+
+async function revertCaptureUnlocked(captureId: string): Promise<void> {
   const state = await readCaptureStorage()
   const savedCaptures = state.savedCaptures.filter(
     (capture) => capture.id !== captureId
