@@ -1,3 +1,5 @@
+import type { CaptureType } from "@synthesize/shared"
+
 export const AUTO_SAVE_DELAY_MS = 1500
 export const MAX_SAVED_CAPTURES = 100
 
@@ -15,14 +17,28 @@ export type CaptureSource = {
   text: string
   characterCount: number
   capturedAt: string
+  siteName?: string
 }
 
 export type PendingCapture = CaptureSource & {
   saveAt: number
 }
 
+/**
+ * syncing: being sent to the backend. synced: stored in the workspace.
+ * failed (or missing, for captures saved before syncing existed): local only.
+ */
+export type SyncStatus = "syncing" | "synced" | "failed"
+
 export type SavedCapture = CaptureSource & {
   savedAt: string
+  captureType?: CaptureType
+  note?: string
+  tags?: string[]
+  syncStatus?: SyncStatus
+  syncError?: string
+  /** Backend capture id once synced. */
+  remoteId?: string
 }
 
 export type CaptureStorageState = {
@@ -49,6 +65,12 @@ export async function readCaptureStorage(): Promise<CaptureStorageState> {
   }
 }
 
+async function writeSavedCaptures(savedCaptures: SavedCapture[]) {
+  await chrome.storage.local.set({
+    [CAPTURE_STORAGE_KEYS.savedCaptures]: savedCaptures.slice(0, MAX_SAVED_CAPTURES)
+  })
+}
+
 export async function commitPendingCapture(
   captureId: string
 ): Promise<SavedCapture | null> {
@@ -61,19 +83,56 @@ export async function commitPendingCapture(
   const { saveAt: _saveAt, ...source } = state.pendingCapture
   const savedCapture: SavedCapture = {
     ...source,
-    savedAt: new Date().toISOString()
+    captureType: "selection",
+    savedAt: new Date().toISOString(),
+    syncStatus: "syncing"
   }
-  const savedCaptures = [
+
+  await writeSavedCaptures([
     savedCapture,
     ...state.savedCaptures.filter((capture) => capture.id !== captureId)
-  ].slice(0, MAX_SAVED_CAPTURES)
-
-  await chrome.storage.local.set({
-    [CAPTURE_STORAGE_KEYS.savedCaptures]: savedCaptures
-  })
+  ])
   await chrome.storage.local.remove(CAPTURE_STORAGE_KEYS.pendingCapture)
 
   return savedCapture
+}
+
+/** Adds a capture that was reviewed in the side panel (already synced or not). */
+export async function addSavedCapture(capture: SavedCapture): Promise<void> {
+  const { savedCaptures } = await readCaptureStorage()
+  await writeSavedCaptures([
+    capture,
+    ...savedCaptures.filter((item) => item.id !== capture.id)
+  ])
+}
+
+export async function updateSavedCapture(
+  captureId: string,
+  patch: Partial<SavedCapture>
+): Promise<SavedCapture | null> {
+  const { savedCaptures } = await readCaptureStorage()
+  let updated: SavedCapture | null = null
+
+  const next = savedCaptures.map((capture) => {
+    if (capture.id !== captureId) {
+      return capture
+    }
+    updated = { ...capture, ...patch }
+    return updated
+  })
+
+  if (updated) {
+    await writeSavedCaptures(next)
+  }
+
+  return updated
+}
+
+export async function removeSavedCapture(captureId: string): Promise<void> {
+  const { savedCaptures } = await readCaptureStorage()
+  await writeSavedCaptures(
+    savedCaptures.filter((capture) => capture.id !== captureId)
+  )
 }
 
 export async function revertCapture(captureId: string): Promise<void> {

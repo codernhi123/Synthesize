@@ -19,4 +19,7 @@ COPY apps/backend /app/apps/backend
 # Set PYTHONPATH so imports work correctly
 ENV PYTHONPATH="/app:${PYTHONPATH}"
 
-CMD ["python", "-m", "apps.backend.RAG.pipeline.main"]
+EXPOSE 8000
+
+# FastAPI app; it also runs the ingestion pipeline in-process.
+CMD ["uvicorn", "apps.backend.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

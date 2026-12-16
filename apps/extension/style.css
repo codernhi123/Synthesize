@@ -1,62 +1,100 @@
+@import "@fontsource-variable/inter/index.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Synthesize theme: cool neutrals with one ink-blue accent.
+ * Every surface reads these tokens, so dark mode is just a second set.
+ */
 @layer base {
   :root {
-    --background: 80 18% 97%;
-    --foreground: 156 18% 11%;
+    --background: 220 20% 98%;
+    --foreground: 222 24% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 156 18% 11%;
+    --card-foreground: 222 24% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 156 18% 11%;
-    --primary: 157 39% 23%;
+    --popover-foreground: 222 24% 11%;
+    --primary: 216 58% 31%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 144 22% 92%;
-    --secondary-foreground: 157 39% 23%;
-    --muted: 144 15% 94%;
-    --muted-foreground: 150 8% 39%;
-    --accent: 144 22% 92%;
-    --accent-foreground: 157 39% 23%;
-    --destructive: 0 72% 51%;
+    --secondary: 218 26% 95%;
+    --secondary-foreground: 216 40% 24%;
+    --muted: 220 18% 96%;
+    --muted-foreground: 220 9% 42%;
+    --accent: 216 52% 94%;
+    --accent-foreground: 216 58% 28%;
+    --destructive: 4 70% 46%;
     --destructive-foreground: 0 0% 100%;
-    --border: 140 12% 82%;
-    --input: 140 12% 82%;
-    --ring: 157 39% 23%;
+    --success: 158 50% 34%;
+    --border: 220 14% 90%;
+    --input: 220 13% 84%;
+    --ring: 216 58% 42%;
     --radius: 0.5rem;
+    color-scheme: light;
   }
 
-  .dark {
-    --background: 156 18% 11%;
-    --foreground: 80 18% 97%;
-    --card: 156 16% 14%;
-    --card-foreground: 80 18% 97%;
-    --popover: 156 16% 14%;
-    --popover-foreground: 80 18% 97%;
-    --primary: 144 32% 72%;
-    --primary-foreground: 157 39% 16%;
-    --secondary: 154 12% 22%;
-    --secondary-foreground: 80 18% 97%;
-    --muted: 154 12% 22%;
-    --muted-foreground: 144 10% 70%;
-    --accent: 154 12% 22%;
-    --accent-foreground: 80 18% 97%;
-    --destructive: 0 63% 31%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 154 12% 25%;
-    --input: 154 12% 25%;
-    --ring: 144 32% 72%;
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: 222 20% 8%;
+      --foreground: 220 16% 91%;
+      --card: 222 18% 11%;
+      --card-foreground: 220 16% 91%;
+      --popover: 222 18% 11%;
+      --popover-foreground: 220 16% 91%;
+      --primary: 214 72% 70%;
+      --primary-foreground: 222 30% 10%;
+      --secondary: 220 15% 16%;
+      --secondary-foreground: 216 40% 86%;
+      --muted: 220 15% 14%;
+      --muted-foreground: 220 9% 62%;
+      --accent: 216 32% 19%;
+      --accent-foreground: 214 72% 82%;
+      --destructive: 4 72% 62%;
+      --destructive-foreground: 222 30% 10%;
+      --success: 158 45% 52%;
+      --border: 220 13% 19%;
+      --input: 220 12% 26%;
+      --ring: 214 72% 70%;
+      color-scheme: dark;
+    }
   }
 
   * {
     @apply border-border;
   }
+
+  html,
+  body,
+  #__plasmo {
+    min-height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    margin: 0;
+    font-family:
+      "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system,
+      BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-feature-settings: "cv11", "ss01";
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  textarea {
+    font: inherit;
+  }
+
+  ::selection {
+    background: hsl(var(--accent));
+    color: hsl(var(--accent-foreground));
+  }
 }
 
-body {
-  @apply bg-background text-foreground;
-  margin: 0;
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
+@layer utilities {
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
 }

@@ -7,9 +7,15 @@ function readPageContent(): CapturedContent {
   const text =
     selectedText.length > 0 ? selectedText : document.body?.innerText ?? ""
 
+  const siteName =
+    document
+      .querySelector<HTMLMetaElement>('meta[property="og:site_name"]')
+      ?.content?.trim() || window.location.hostname
+
   return {
     title: document.title,
     url: window.location.href,
+    siteName,
     text,
     captureType: selectedText.length > 0 ? "selection" : "page",
     characterCount: text.length,

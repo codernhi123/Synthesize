@@ -7,9 +7,11 @@
   "scripts": {
     "dev:extension": "pnpm --filter @synthesize/extension dev",
     "dev:web": "pnpm --filter @synthesize/web dev",
-    "dev:api": "pnpm --filter @synthesize/api dev",
+    "dev:backend": "uvicorn apps.backend.api.main:app --reload --reload-dir apps/backend --port 8000",
     "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:backend": "cd apps/backend && python -m pytest"
   },
   "devDependencies": {
     "typescript": "^5.7.2"
