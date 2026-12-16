@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   Clock3,
   Keyboard,
+  Loader2,
+  MessageSquareText,
   PanelRightOpen,
   RotateCcw
 } from "lucide-react"
@@ -17,6 +19,7 @@ import {
   type PendingCapture,
   type SavedCapture
 } from "@/utils/captureStorage"
+import { openChatPage } from "@/utils/config"
 
 import "./style.css"
 
@@ -29,6 +32,32 @@ type PopupStatus =
   | "error"
 
 type DisplayCapture = PendingCapture | SavedCapture
+
+function SyncLine({ capture }: { capture: SavedCapture }) {
+  if (capture.syncStatus === "synced") {
+    return (
+      <p className="m-0 mt-2 text-xs text-muted-foreground">
+        Synced to your team workspace.
+      </p>
+    )
+  }
+
+  if (capture.syncStatus === "syncing") {
+    return (
+      <p className="m-0 mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />
+        Syncing to your workspace…
+      </p>
+    )
+  }
+
+  return (
+    <p className="m-0 mt-2 text-xs leading-5 text-destructive">
+      Saved locally only{capture.syncError ? `: ${capture.syncError}` : "."} It
+      retries from the side panel.
+    </p>
+  )
+}
 
 export default function CapturePopup() {
   const [status, setStatus] = useState<PopupStatus>("loading")
@@ -211,14 +240,25 @@ export default function CapturePopup() {
           <p className="m-0 mt-3 line-clamp-4 whitespace-pre-wrap rounded-md bg-muted p-3 text-sm leading-5">
             {capture.text}
           </p>
-          <Button
-            className="mt-3 w-full gap-2"
-            variant="secondary"
-            type="button"
-            onClick={handleOpenSidePanel}>
-            <PanelRightOpen aria-hidden="true" className="h-4 w-4" />
-            Open saved captures
-          </Button>
+          <SyncLine capture={capture as SavedCapture} />
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <Button
+              className="gap-2"
+              variant="secondary"
+              type="button"
+              onClick={handleOpenSidePanel}>
+              <PanelRightOpen aria-hidden="true" className="h-4 w-4" />
+              Saved captures
+            </Button>
+            <Button
+              className="gap-2"
+              variant="outline"
+              type="button"
+              onClick={() => void openChatPage().then(() => window.close())}>
+              <MessageSquareText aria-hidden="true" className="h-4 w-4" />
+              Ask
+            </Button>
+          </div>
         </section>
       ) : null}
 

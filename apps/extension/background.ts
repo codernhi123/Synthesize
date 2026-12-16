@@ -5,6 +5,7 @@ import {
   readCaptureStorage,
   type PendingCapture
 } from "./utils/captureStorage"
+import { syncCapturesWithStatus, syncSavedCapture } from "./utils/captureSync"
 
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -27,10 +28,16 @@ function readSelectedSource(): SelectedSource {
     selectedText = activeElement.value.slice(selectionStart, selectionEnd).trim()
   }
 
+  const siteName =
+    document
+      .querySelector<HTMLMetaElement>('meta[property="og:site_name"]')
+      ?.content?.trim() || window.location.hostname
+
   return {
     title: document.title,
     url: window.location.href,
     text: selectedText,
+    siteName,
     capturedAt: new Date().toISOString()
   }
 }
@@ -60,6 +67,8 @@ async function finalizeCapture(captureId: string) {
 
   if (savedCapture) {
     await chrome.action.setBadgeText({ text: "" })
+    // Not awaited: a slow backend must not delay the next quick capture.
+    void syncSavedCapture(savedCapture.id)
   }
 }
 
@@ -131,6 +140,9 @@ async function resumePendingCapture() {
   if (pendingCapture) {
     scheduleCaptureSave(pendingCapture.id, pendingCapture.saveAt)
   }
+
+  // A sync interrupted by the worker being suspended is picked up here.
+  await syncCapturesWithStatus(["syncing"])
 }
 
 chrome.runtime.onInstalled.addListener(() => {
