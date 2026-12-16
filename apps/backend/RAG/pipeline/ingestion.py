@@ -43,6 +43,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 import httpx
 import psycopg
+from pgvector import Vector
 from pgvector.psycopg import register_vector_async
 
 logger = logging.getLogger(__name__)
@@ -352,8 +353,16 @@ class PgVectorWriter:
     def __init__(
         self, db_params: dict[str, Any],
         min_connections: int = 2, max_connections: int = 8,
+        parent_exists_sql: Optional[str] = None,
     ):
+        """
+        parent_exists_sql: optional query taking the doc_id as its only parameter,
+            e.g. "SELECT 1 FROM captures WHERE id = %s::uuid FOR KEY SHARE". When set,
+            a chunk is only stored while that row exists, so a document deleted
+            mid-ingestion does not leave orphaned chunks behind.
+        """
         self.db_params = db_params
+        self.parent_exists_sql = parent_exists_sql
         self.min_connections = min_connections
         self.max_connections = max_connections
         self._pool: list[psycopg.AsyncConnection] = []
@@ -391,17 +400,27 @@ class PgVectorWriter:
         chunk_index: int, content: str, embedding: list[float], metadata: dict[str, Any],
     ) -> None:
         """Insert a single chunk with its embedding."""
+        values = (doc_id, workspace_id, chunk_index, content, Vector(embedding), json.dumps(metadata))
+        if self.parent_exists_sql:
+            query = f"""
+                INSERT INTO doc_embedding (doc_id, workspace_id, chunk_index, content, embedding, metadata)
+                SELECT %s, %s::uuid, %s, %s, %s, %s::jsonb
+                WHERE EXISTS ({self.parent_exists_sql})
+                ON CONFLICT (doc_id, chunk_index) DO NOTHING
+                """
+            params = (*values, doc_id)
+        else:
+            query = """
+                INSERT INTO doc_embedding (doc_id, workspace_id, chunk_index, content, embedding, metadata)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+                ON CONFLICT (doc_id, chunk_index) DO NOTHING
+                """
+            params = values
+
         conn = await self._get_connection()
         try:
             async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    INSERT INTO doc_embedding (doc_id, workspace_id, chunk_index, content, embedding, metadata)
-                    VALUES (%s, %s, %s, %s, %s, %s::jsonb)
-                    ON CONFLICT (doc_id, chunk_index) DO NOTHING
-                    """,
-                    (doc_id, workspace_id, chunk_index, content, embedding, json.dumps(metadata)),
-                )
+                await cur.execute(query, params)
             await conn.commit()
         finally:
             await self._return_connection(conn)
@@ -459,9 +478,11 @@ class IngestionModule:
         error_retry_delay: float = 5.0,
         embedder: Optional[OpenAIEmbedder] = None,
         on_document_done: Optional[DocumentDoneCallback] = None,
+        parent_exists_sql: Optional[str] = None,
     ):
         """
         embedder: overrides the default OpenAI embedder (custom base URL, tests).
+        parent_exists_sql: see PgVectorWriter; chunks of deleted documents are skipped.
         on_document_done: awaited once per document with (doc_id, succeeded,
             detail) after all its chunks are stored, or after it is given up on.
         """
@@ -504,6 +525,7 @@ class IngestionModule:
             db_params=db_params,
             min_connections=db_min_connections,
             max_connections=db_max_connections,
+            parent_exists_sql=parent_exists_sql,
         )
 
         # Internal async queue for chunks ready to embed
@@ -917,11 +939,13 @@ def create_ingestion_module(
                 "OPENAI_API_KEY must be provided or set as environment variable"
             )
 
-    kwargs.setdefault("embedder", OpenAIEmbedder(
-        api_key=openai_api_key,
-        model=settings.embedding_model,
-        base_url=settings.openai_base_url,
-    ))
+    if kwargs.get("embedder") is None:
+        kwargs["embedder"] = OpenAIEmbedder(
+            api_key=openai_api_key,
+            model=kwargs.get("openai_model", settings.embedding_model),
+            max_concurrent=kwargs.get("max_concurrent_embeddings", 20),
+            base_url=settings.openai_base_url,
+        )
     return IngestionModule(
         db_params=db_params,
         openai_api_key=openai_api_key,

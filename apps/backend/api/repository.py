@@ -52,10 +52,19 @@ async def list_captures(
     return await cur.fetchall()
 
 
-async def list_pending_captures(conn: AsyncConnection, limit: int = 500) -> list[dict[str, Any]]:
+async def claim_unindexed_captures(
+    conn: AsyncConnection, limit: int = 500
+) -> list[dict[str, Any]]:
+    """Pending and failed captures, reset to pending so they can be indexed again."""
     cur = await conn.execute(
-        f"SELECT {CAPTURE_COLUMNS} FROM captures WHERE status = 'pending' "
-        "ORDER BY created_at LIMIT %s",
+        f"""
+        UPDATE captures SET status = 'pending', status_detail = NULL
+        WHERE id IN (
+            SELECT id FROM captures WHERE status IN ('pending', 'failed')
+            ORDER BY created_at LIMIT %s
+        )
+        RETURNING {CAPTURE_COLUMNS}
+        """,
         (limit,),
     )
     return await cur.fetchall()
@@ -69,9 +78,12 @@ async def get_capture(conn: AsyncConnection, capture_id: UUID) -> Optional[dict[
 
 
 async def delete_capture(conn: AsyncConnection, capture_id: UUID) -> bool:
+    # Delete the capture first: ingestion only inserts chunks while holding a
+    # FOR KEY SHARE lock on this row, so after this statement no new chunks can
+    # appear, and the next one removes every chunk already committed.
     async with conn.transaction():
-        await conn.execute("DELETE FROM doc_embedding WHERE doc_id = %s", (str(capture_id),))
         cur = await conn.execute("DELETE FROM captures WHERE id = %s", (capture_id,))
+        await conn.execute("DELETE FROM doc_embedding WHERE doc_id = %s", (str(capture_id),))
         return cur.rowcount > 0
 
 

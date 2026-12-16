@@ -108,6 +108,8 @@ def create_app(
                 embedder=embedder,
                 on_document_done=on_document_done,
                 error_retry_delay=ingestion_retry_delay,
+                # Lock the capture row so a concurrent delete cannot leave chunks behind.
+                parent_exists_sql="SELECT 1 FROM captures WHERE id = %s::uuid FOR KEY SHARE",
             )
             await ingestion.start()
             app.state.embedder = embedder
@@ -119,14 +121,15 @@ def create_app(
                 transport=openai_transport,
             )
 
-            # Captures saved while the key was missing, or mid-ingestion at shutdown.
+            # Captures saved while the key was missing, mid-ingestion at shutdown, or
+            # that failed (e.g. during an OpenAI outage) get another attempt.
             try:
                 async with pool.connection() as conn:
-                    pending = await repository.list_pending_captures(conn)
-                for capture in pending:
+                    retry = await repository.claim_unindexed_captures(conn)
+                for capture in retry:
                     ingestion.enqueue_package(capture_package(capture))
-                if pending:
-                    logger.info("Re-queued %d pending captures", len(pending))
+                if retry:
+                    logger.info("Re-queued %d unindexed captures", len(retry))
             except Exception:
                 logger.exception("Could not re-queue pending captures")
         else:
